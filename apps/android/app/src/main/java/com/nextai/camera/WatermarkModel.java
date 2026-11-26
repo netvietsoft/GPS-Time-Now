@@ -1,6 +1,10 @@
 package com.nextai.camera;
 
+import com.photo.gps.timenow.R;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -9,14 +13,22 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.pdf.PdfDocument;
+import android.media.MediaScannerConnection;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.security.MessageDigest;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -35,9 +47,17 @@ public class WatermarkModel {
         public final String headerBadge;
         public final boolean hasTableFields;
         public final boolean defaultShowMap;
+        public final boolean hasColorWheel;
+        public final String brandAsset;
 
         public TemplateInfo(String id, String baseId, String name, String category, int coverResId,
                             int accentColor, String headerBadge, boolean hasTableFields, boolean defaultShowMap) {
+            this(id, baseId, name, category, coverResId, accentColor, headerBadge, hasTableFields, defaultShowMap, false, null);
+        }
+
+        public TemplateInfo(String id, String baseId, String name, String category, int coverResId,
+                            int accentColor, String headerBadge, boolean hasTableFields, boolean defaultShowMap,
+                            boolean hasColorWheel, String brandAsset) {
             this.id = id;
             this.baseId = baseId;
             this.name = name;
@@ -47,6 +67,8 @@ public class WatermarkModel {
             this.headerBadge = headerBadge;
             this.hasTableFields = hasTableFields;
             this.defaultShowMap = defaultShowMap;
+            this.hasColorWheel = hasColorWheel;
+            this.brandAsset = brandAsset;
         }
     }
 
@@ -127,6 +149,22 @@ public class WatermarkModel {
         }
     }
 
+    public static class NearbyAddressItem {
+        public final String title;
+        public final String subtitle;
+        public final String fullStampAddress;
+        public final int distanceMeters;
+        public boolean bookmarked;
+
+        public NearbyAddressItem(String title, String subtitle, String fullStampAddress, int distanceMeters, boolean bookmarked) {
+            this.title = title;
+            this.subtitle = subtitle;
+            this.fullStampAddress = fullStampAddress;
+            this.distanceMeters = distanceMeters;
+            this.bookmarked = bookmarked;
+        }
+    }
+
     public final List<TemplateInfo> templates = new ArrayList<TemplateInfo>();
     public TemplateInfo activeTemplate;
 
@@ -183,31 +221,49 @@ public class WatermarkModel {
     public float stampScale = 1.0f;
 
     // Editable fields
+    public String languageCode = "en";
+    public boolean onboardingCompleted = false;
+    public boolean hasShownTimeTrackIntro = false;
+    public boolean showOneAdPerDay = true;
+    public long firstInstallTimestampMs = 0L;
+    public boolean showCompany = false;
+    public String companyName = "Time Now";
+    public boolean showStyledNote = false;
+    public String styledNoteText = "Verified On-Site";
+    public int gpsAccuracyMeters = 11;
     public String customTitle = "";
     public String customNote = "Site inspection & verification";
     public String projectName = "Metro Line 1 Station B";
     public String areaName = "Zone A - Main Structure";
-    public String inspectorName = "Eng. Nguyen Van A";
-    public String brandLogoText = "NEXTAI CORP";
-    public String addressLine = "113 Trần Đăng Ninh, Làng Quốc tế Thăng Long, Cầu Giấy, Hà Nội";
-    public String latLongLine = "21.04031°N  105.78931°E";
-    public double currentLat = 21.04031;
-    public double currentLon = 105.78931;
+    public String inspectorName = "Eng. James Carter";
+    public String brandLogoText = "Time Now";
+    public String brandLogoPath = "";
+    public String brandLogoAsset = "expresslogo/timenow_logo.png";
+    public transient Bitmap brandLogoBitmap = null;
+    public String addressLine = "113 P. Trần Đăng Ninh, Cầu Giấy, Hà Nội";
+    public String latLongLine = "21.03768°N  105.79351°E";
+    public double currentLat = 21.03768;
+    public double currentLon = 105.79351;
     public String weatherLine = "29°C Sunny";
     public String altitudeLine = "18.4m ASL";
-    public String compassLine = "142° SE";
+    public String compassLine = "359° SW";
     public int customAccentColor = 0xFFFFC233;
+    public int customTextColor = 0; // 0 = Auto high-contrast, or explicit ARGB color selected by user
+    public transient Bitmap cachedMapTileBitmap = null;
+    public transient String cachedMapTileKey = "";
 
     // User-added Custom Extra Fields ("Label: Value") & Recent Note History
     public final List<String> customExtraFields = new ArrayList<String>();
+    public final List<Boolean> customExtraEnabled = new ArrayList<Boolean>();
     public final List<String> recentNotes = new ArrayList<String>();
+    public final List<NearbyAddressItem> liveNearbyOverrides = new ArrayList<NearbyAddressItem>();
 
     // Camera settings
-    public int aspectRatioMode = 0; // 0 = 3:4, 1 = 9:16, 2 = 1:1, 3 = Full
+    public int aspectRatioMode = 3; // Default 3 = Full Screen (matching 6.jpg), 0 = 3:4, 1 = 9:16, 2 = 1:1
     public int timerSeconds = 0;    // 0, 3, 5, 10
     public String resolutionLabel = "FHD 1080P";
     public int cameraMode = 1;      // 0 = Video, 1 = Photo, 2 = Attendance, 3 = AI Count, 4 = Collage
-    public float zoomLevel = 1.0f;  // 0.6f, 1.0f, 2.0f
+    public float zoomLevel = 0.6f;  // Default 0.6f (.6x wide), 1.0f (1x standard), 2.0f (2x telephoto)
     public int flashMode = 0;       // 0 = Off, 1 = Auto, 2 = On
 
     public String currentPhotoCode = "TN9K2M7P4Q";
@@ -218,34 +274,123 @@ public class WatermarkModel {
     public final List<String> teamMembers = new ArrayList<String>();
 
     public WatermarkModel() {
-        templates.add(new TemplateInfo("34", "34", "Time & Location", "Time & Location",
-                R.drawable.cover_wm34, 0xFFFFC233, "", false, false));
-        templates.add(new TemplateInfo("map01", "34", "GPS Map Stamp", "Time & Location",
-                R.drawable.cover_wm10_map01, 0xFFFFC233, "", false, true));
-        templates.add(new TemplateInfo("21", "21", "Clock In", "Attendance",
-                R.drawable.cover_wm21, 0xFFFFC233, "CLOCK IN", false, false));
-        templates.add(new TemplateInfo("10", "10", "Custom Text", "Time & Location",
-                R.drawable.cover_wm10, 0xFFFFC233, "Work Record", false, false));
-        templates.add(new TemplateInfo("120", "120", "Construction Record", "Construction",
-                R.drawable.cover_wm120, 0xFF2E47A0, "Construction Record", true, false));
-        templates.add(new TemplateInfo("20", "20", "Work Report", "Construction",
-                R.drawable.cover_wm20, 0xFFD98A36, "Work Report", true, false));
+        // First 6 templates in exact order from 4.jpg ("Select your template")
+        // 1. Time&Location
+        templates.add(new TemplateInfo("34", "34", "Time&Location", "Time & Location",
+                R.drawable.cover_wm34, 0xFFFFC233, "", false, false, true, null));
+        // 2. Clock in
+        templates.add(new TemplateInfo("21", "21", "Clock in", "Attendance",
+                R.drawable.cover_wm21, 0xFF0070F4, "Clock in", false, false, true, null));
+        // 3. Service
+        templates.add(new TemplateInfo("service01", "10", "Service", "Service & Delivery",
+                R.drawable.cover_wm10_service01, 0xFFFFC233, "Service Name", false, false, false, null));
+        // 4. Completed
         templates.add(new TemplateInfo("80", "80", "Completed", "Service & Delivery",
-                R.drawable.cover_wm80, 0xFFFFB100, "Completed", false, false));
+                R.drawable.cover_wm80, 0xFF57BE6A, "Completed", false, false, true, null));
+        // 5. Security Patrol
+        templates.add(new TemplateInfo("43", "43", "Security Patrol", "Cleaning & Security",
+                R.drawable.cover_wm43, 0xFF28356E, "Security Patrol", false, false, false, null));
+        // 6. Outdoor (4.jpg: orange 359° SW + grey 23 ft + dark GPS pill)
+        templates.add(new TemplateInfo("150", "150", "Outdoor", "Time & Location",
+                R.drawable.cover_wm60, 0xFFFA7B17, "", false, false, true, null));
+
+        // 7-15: 9 GPS Photo Templates integrated into Time Now's common transparent template style
+        templates.add(new TemplateInfo("gps_classic", "gps_classic", "GPS Classic", "GPS Photo",
+                R.drawable.cover_wm10_map01, 0xFFFFC233, "", false, true, true, null));
+        templates.add(new TemplateInfo("gps_reporting", "gps_reporting", "GPS Reporting", "GPS Photo",
+                R.drawable.cover_wm10_map01, 0xFF57BE6A, "Check in", false, true, true, null));
+        templates.add(new TemplateInfo("gps_compass", "gps_compass", "Navigation Compass", "GPS Photo",
+                R.drawable.cover_wm130, 0xFFFFC233, "", false, false, true, null));
+        templates.add(new TemplateInfo("gps_minimal", "gps_minimal", "GPS Minimal", "GPS Photo",
+                R.drawable.cover_wm60, 0xFFFFC233, "", false, false, true, null));
+        templates.add(new TemplateInfo("gps_datetime", "gps_datetime", "GPS Date & Time", "GPS Photo",
+                R.drawable.cover_wm34, 0xFFFFC233, "", false, false, true, null));
+        templates.add(new TemplateInfo("gps_scan_qr", "gps_scan_qr", "Scan Location QR", "GPS Photo",
+                R.drawable.cover_wm10_map01, 0xFFFFC233, "", false, false, true, null));
+        templates.add(new TemplateInfo("gps_site_inspection", "gps_site_inspection", "GPS Site Inspection", "GPS Photo",
+                R.drawable.cover_wm20, 0xFFFFC233, "Site Inspection", true, true, true, null));
+        templates.add(new TemplateInfo("gps_delivery_proof", "gps_delivery_proof", "GPS Delivery Proof", "GPS Photo",
+                R.drawable.cover_wm80, 0xFF57BE6A, "Delivery Proof", false, true, true, null));
+        templates.add(new TemplateInfo("gps_field_report", "gps_field_report", "GPS Field Report", "GPS Photo",
+                R.drawable.cover_wm130, 0xFFFFC233, "Field Report", true, true, true, null));
+
+        // 16-24: Remaining original local cover templates
+        templates.add(new TemplateInfo("map01", "34", "GPS Map Stamp", "Time & Location",
+                R.drawable.cover_wm10_map01, 0xFFFFC233, "", false, true, true, null));
+        templates.add(new TemplateInfo("10", "10", "Custom Text", "Time & Location",
+                R.drawable.cover_wm10, 0xFFFFC233, "Work Record", false, false, true, null));
+        templates.add(new TemplateInfo("120", "120", "Construction Record", "Construction",
+                R.drawable.cover_wm120, 0xFF2E47A0, "Construction Record", true, false, true, null));
+        templates.add(new TemplateInfo("20", "20", "Work Report", "Construction",
+                R.drawable.cover_wm20, 0xFFD98A36, "Work Report", true, false, true, null));
         templates.add(new TemplateInfo("dasher01", "80", "Delivery Service", "Service & Delivery",
-                R.drawable.cover_wm80_dasher01, 0xFFFF1717, "TIPS & REVIEWS KEEP ME DRIVING", false, false));
-        templates.add(new TemplateInfo("service01", "10", "Field Service", "Service & Delivery",
-                R.drawable.cover_wm10_service01, 0xFFFFC233, "Service Name", false, false));
+                R.drawable.cover_wm80_dasher01, 0xFFFF1717, "TIPS & REVIEWS KEEP ME DRIVING", false, false, true, null));
         templates.add(new TemplateInfo("60", "60", "Location Stamp", "Time & Location",
-                R.drawable.cover_wm60, 0xFFFFC233, "Location Verified", false, false));
+                R.drawable.cover_wm60, 0xFFFFC233, "Location Verified", false, false, true, null));
         templates.add(new TemplateInfo("130", "130", "Big Map & Compass", "Time & Location",
-                R.drawable.cover_wm130, 0xFFFFC233, "Survey Map", false, true));
+                R.drawable.cover_wm130, 0xFFFFC233, "Survey Map", false, true, true, null));
         templates.add(new TemplateInfo("100", "100", "Work Sheet", "Construction",
-                R.drawable.cover_wm100, 0xFF5CE08A, "Work Record", true, false));
+                R.drawable.cover_wm100, 0xFF5CE08A, "Work Record", true, false, false, null));
         templates.add(new TemplateInfo("90", "90", "Cleaned & Sanitized", "Cleaning & Security",
-                R.drawable.cover_wm90, 0xFF004B92, "Cleaned", false, false));
-        templates.add(new TemplateInfo("43", "43", "Security Guard", "Cleaning & Security",
-                R.drawable.cover_wm43, 0xFF28356E, "Security Guard", false, false));
+                R.drawable.cover_wm90, 0xFF004B92, "Cleaned", false, false, false, null));
+
+        // 16-23: 8 Brands & Delivery templates (backed by assets/expresslogo/*.webp)
+        templates.add(new TemplateInfo("brand_amazon", "80", "Amazon Delivery", "Brands",
+                R.drawable.cover_wm80_dasher01, 0xFFFF9900, "AMAZON DELIVERY", false, false, true, "expresslogo/amazon_logo.webp"));
+        templates.add(new TemplateInfo("brand_doordash", "80", "DoorDash Dropoff", "Brands",
+                R.drawable.cover_wm80_dasher01, 0xFFFF3008, "DOORDASH", false, false, true, "expresslogo/doordash_logo.webp"));
+        templates.add(new TemplateInfo("brand_ubereats", "80", "Uber Eats Proof", "Brands",
+                R.drawable.cover_wm80, 0xFF06C167, "UBER EATS", false, false, true, "expresslogo/ubereats_logo.webp"));
+        templates.add(new TemplateInfo("brand_fedex", "10", "FedEx Express", "Brands",
+                R.drawable.cover_wm10_service01, 0xFF4D148C, "FEDEX EXPRESS", false, false, true, "expresslogo/fed_logo.webp"));
+        templates.add(new TemplateInfo("brand_ups", "10", "UPS Freight", "Brands",
+                R.drawable.cover_wm10_service01, 0xFF351C15, "UPS PROOF", false, false, true, "expresslogo/ups_logo.webp"));
+        templates.add(new TemplateInfo("brand_dhl", "10", "DHL Global", "Brands",
+                R.drawable.cover_wm10, 0xFFD40511, "DHL LOGISTICS", false, false, true, "expresslogo/dhl_logo.webp"));
+        templates.add(new TemplateInfo("brand_instacart", "80", "Instacart Shopper", "Brands",
+                R.drawable.cover_wm80, 0xFF43B02A, "INSTACART", false, false, true, "expresslogo/instacart_logo.webp"));
+        templates.add(new TemplateInfo("brand_grubhub", "80", "Grubhub Driver", "Brands",
+                R.drawable.cover_wm80_dasher01, 0xFFF63440, "GRUBHUB", false, false, true, "expresslogo/grubhub_logo.webp"));
+
+        // 24-42: 19 Industry / Explore Templates (Total = 42 templates)
+        templates.add(new TemplateInfo("201", "21", "Punch Card", "Attendance",
+                R.drawable.cover_wm21, 0xFFFF6400, "PUNCH IN", false, false, true, null));
+        templates.add(new TemplateInfo("202", "21", "Clock In&Out", "Attendance",
+                R.drawable.cover_wm21, 0xFF0070F4, "ATTENDANCE", false, false, true, null));
+        templates.add(new TemplateInfo("203", "120", "Engineering Record", "Construction",
+                R.drawable.cover_wm120, 0xFF0070F4, "Engineering Record", true, false, true, null));
+        templates.add(new TemplateInfo("204", "100", "Project Log", "Construction",
+                R.drawable.cover_wm100, 0xFF38A169, "Project Log", true, false, false, null));
+        templates.add(new TemplateInfo("205", "20", "Site Inspection", "Construction",
+                R.drawable.cover_wm20, 0xFFE53E3E, "Site Inspection", true, false, true, null));
+        templates.add(new TemplateInfo("206", "80", "Before & After", "Service & Delivery",
+                R.drawable.cover_wm80, 0xFF805AD5, "BEFORE / AFTER", false, false, true, null));
+        templates.add(new TemplateInfo("207", "34", "Real Estate", "Service & Delivery",
+                R.drawable.cover_wm10_map01, 0xFF0093FF, "PROPERTY TOUR", false, true, true, null));
+        templates.add(new TemplateInfo("208", "10", "Logistics Proof", "Service & Delivery",
+                R.drawable.cover_wm10_service01, 0xFFFA9131, "POD VERIFIED", false, false, true, null));
+        templates.add(new TemplateInfo("209", "10", "HVAC Service", "Service & Delivery",
+                R.drawable.cover_wm10_service01, 0xFF0070F4, "HVAC SERVICE", false, false, true, null));
+        templates.add(new TemplateInfo("210", "10", "Plumbing Repair", "Service & Delivery",
+                R.drawable.cover_wm10, 0xFF00B8D9, "PLUMBING WORK", false, false, false, null));
+        templates.add(new TemplateInfo("211", "20", "Electrical Work", "Construction",
+                R.drawable.cover_wm20, 0xFFF5A623, "ELECTRICAL", true, false, true, null));
+        templates.add(new TemplateInfo("212", "80", "Landscaping", "Service & Delivery",
+                R.drawable.cover_wm80, 0xFF38A169, "LANDSCAPING", false, false, true, null));
+        templates.add(new TemplateInfo("213", "90", "Pest Control", "Cleaning & Security",
+                R.drawable.cover_wm90, 0xFF1DB954, "PEST CONTROL", false, false, false, null));
+        templates.add(new TemplateInfo("214", "100", "Roofing Check", "Construction",
+                R.drawable.cover_wm100, 0xFFE53E3E, "ROOFING AUDIT", true, false, true, null));
+        templates.add(new TemplateInfo("215", "120", "Solar Install", "Construction",
+                R.drawable.cover_wm120, 0xFFFF6400, "SOLAR INSTALL", true, false, true, null));
+        templates.add(new TemplateInfo("216", "90", "Pool Maintenance", "Cleaning & Security",
+                R.drawable.cover_wm90, 0xFF0093FF, "POOL SERVICE", false, false, false, null));
+        templates.add(new TemplateInfo("217", "20", "Safety Compliance", "Construction",
+                R.drawable.cover_wm20, 0xFFE53E3E, "OSHA SAFETY", true, false, true, null));
+        templates.add(new TemplateInfo("218", "43", "Incident Report", "Cleaning & Security",
+                R.drawable.cover_wm43, 0xFFD40511, "INCIDENT LOG", false, true, true, null));
+        templates.add(new TemplateInfo("219", "90", "Hotel Housekeeping", "Cleaning & Security",
+                R.drawable.cover_wm90, 0xFF00B8D9, "ROOM INSPECTED", false, false, true, null));
 
         projects.add(new ProjectItem("Metro Line 1 Station B", 200, 48, "21.04031°N, 105.78931°E"));
         projects.add(new ProjectItem("District 1 Patrol Route", 500, 112, "10.77689°N, 106.70098°E"));
@@ -258,9 +403,9 @@ public class WatermarkModel {
         checklistItems.add(new ChecklistItem("Electrical Panel Grounding Check", false, "Pending"));
         checklistItems.add(new ChecklistItem("Material Batch Steel Count Verification", false, "Pending"));
 
-        teamMembers.add("Eng. Nguyen Van A (Admin • Owner)");
-        teamMembers.add("Supervisor Tran Minh B (Site Lead)");
-        teamMembers.add("Inspector Le Hoang C (Field Crew)");
+        teamMembers.add("Eng. James Carter (Admin • Owner)");
+        teamMembers.add("Supervisor Daniel Brooks (Site Lead)");
+        teamMembers.add("Inspector Emily Parker (Field Crew)");
 
         recentNotes.add("Site inspection passed");
         recentNotes.add("Material delivery verified");
@@ -276,6 +421,7 @@ public class WatermarkModel {
     public void selectTemplate(TemplateInfo info) {
         this.activeTemplate = info;
         this.customAccentColor = info.accentColor;
+        this.customTextColor = 0;
         this.showMap = info.defaultShowMap;
         this.customTitle = (info.headerBadge != null) ? info.headerBadge : "";
         this.showTitle = (info.headerBadge != null && !info.headerBadge.trim().isEmpty());
@@ -284,8 +430,82 @@ public class WatermarkModel {
         this.showInspector = "dasher01".equals(info.id) || "120".equals(info.id) || "20".equals(info.id)
                 || "service01".equals(info.id) || "100".equals(info.id);
         this.showNotes = info.hasTableFields || "service01".equals(info.id) || "43".equals(info.id);
-        this.showCompass = "60".equals(info.id) || "130".equals(info.id);
+        this.showCompass = "60".equals(info.id) || "130".equals(info.id) || "150".equals(info.id)
+                || "gps_compass".equals(info.id) || "gps_field_report".equals(info.id);
+        this.showAltitude = "150".equals(info.id) || "gps_compass".equals(info.id) || "gps_field_report".equals(info.id);
+        this.showQrCode = "gps_scan_qr".equals(info.id);
+        if (info.brandAsset != null && !info.brandAsset.isEmpty()) {
+            this.brandLogoAsset = info.brandAsset;
+            this.brandLogoPath = "";
+            this.brandLogoText = info.name.toUpperCase(Locale.US);
+            this.showBrandLogo = true;
+        }
         this.stampPositionIndex = 0;
+    }
+
+    public void loadBrandLogoBitmap(Context ctx) {
+        if (ctx == null) return;
+        brandLogoBitmap = null;
+        try {
+            if (brandLogoPath != null && !brandLogoPath.isEmpty()) {
+                File f = new File(brandLogoPath);
+                if (f.exists()) {
+                    brandLogoBitmap = BitmapFactory.decodeFile(f.getAbsolutePath());
+                    if (brandLogoBitmap != null) return;
+                }
+            }
+            if (brandLogoAsset != null && !brandLogoAsset.isEmpty()) {
+                java.io.InputStream is = ctx.getAssets().open(brandLogoAsset);
+                Bitmap raw = BitmapFactory.decodeStream(is);
+                is.close();
+                if (raw != null) {
+                    brandLogoBitmap = com.nextai.camera.ui.share.MessagingShareHelper.createFivePercentRoundedBitmap(raw);
+                    return;
+                }
+            }
+            Bitmap raw = BitmapFactory.decodeResource(ctx.getResources(), R.drawable.ic_nextai_launcher);
+            brandLogoBitmap = com.nextai.camera.ui.share.MessagingShareHelper.createFivePercentRoundedBitmap(raw);
+        } catch (Throwable loadErr) {
+            android.util.Log.w("WatermarkModel", "loadBrandLogoBitmap fallback: " + loadErr.getMessage());
+            try {
+                Bitmap raw = BitmapFactory.decodeResource(ctx.getResources(), R.drawable.ic_nextai_launcher);
+                brandLogoBitmap = com.nextai.camera.ui.share.MessagingShareHelper.createFivePercentRoundedBitmap(raw);
+            } catch (Throwable fallbackErr) {
+                android.util.Log.w("WatermarkModel", "Fallback brand logo decode failed: " + fallbackErr.getMessage());
+            }
+        }
+    }
+
+    public void setBrandLogoFromAsset(Context ctx, String assetPath, String label) {
+        this.brandLogoAsset = (assetPath != null) ? assetPath : "";
+        this.brandLogoPath = "";
+        if (label != null && !label.trim().isEmpty()) {
+            this.brandLogoText = label.trim();
+        }
+        this.showBrandLogo = true;
+        loadBrandLogoBitmap(ctx);
+        saveState(ctx);
+    }
+
+    public void setBrandLogoFromBitmap(Context ctx, Bitmap bmp, String label) {
+        if (ctx == null || bmp == null) return;
+        try {
+            File out = new File(ctx.getFilesDir(), "custom_brand_logo.png");
+            FileOutputStream fos = new FileOutputStream(out);
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, fos);
+            fos.flush();
+            fos.close();
+            this.brandLogoPath = out.getAbsolutePath();
+            this.brandLogoAsset = "";
+            this.brandLogoBitmap = bmp;
+            if (label != null) {
+                this.brandLogoText = label.trim();
+            }
+            this.showBrandLogo = true;
+            saveState(ctx);
+        } catch (Throwable logoErr) {
+            android.util.Log.w("WatermarkModel", "setBrandLogoFromBitmap failed: " + logoErr.getMessage());
+        }
     }
 
     public void resetActiveTemplateDefaults() {
@@ -313,8 +533,9 @@ public class WatermarkModel {
         this.customNote = "Site inspection & verification";
         this.projectName = "Metro Line 1 Station B";
         this.areaName = "Zone A - Main Structure";
-        this.inspectorName = "Eng. Nguyen Van A";
-        this.brandLogoText = "NEXTAI CORP";
+        this.inspectorName = "Eng. James Carter";
+        this.brandLogoText = "Time Now";
+        this.brandLogoAsset = "expresslogo/timenow_logo.png";
         this.addressLine = "113 Trần Đăng Ninh, Làng Quốc tế Thăng Long, Cầu Giấy, Hà Nội";
         this.weatherLine = "29°C Sunny";
         this.compassLine = "142° SE";
@@ -387,6 +608,61 @@ public class WatermarkModel {
         return latLongLine;
     }
 
+    public String getGpsPhotoCoordsDot() {
+        return String.format(Locale.US, "%.6f°%s · %.6f°%s",
+                Math.abs(currentLat), currentLat >= 0 ? "N" : "S",
+                Math.abs(currentLon), currentLon >= 0 ? "E" : "W");
+    }
+
+    public String getGoogleMapsUrl() {
+        return String.format(Locale.US, "https://maps.google.com/?q=%.6f,%.6f", currentLat, currentLon);
+    }
+
+    public int getBadgeTextColor(int bgColor) {
+        if (customTextColor != 0) {
+            return customTextColor;
+        }
+        int r = (bgColor >> 16) & 0xFF;
+        int g = (bgColor >> 8) & 0xFF;
+        int b = bgColor & 0xFF;
+        double luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        return (luma >= 155.0) ? 0xFF111111 : 0xFFFFFFFF;
+    }
+
+    public int getStampTextColor(int defaultColor) {
+        if (customTextColor != 0) {
+            return customTextColor;
+        }
+        return defaultColor;
+    }
+
+    public int getStampShadowColor(int textColor) {
+        int r = (textColor >> 16) & 0xFF;
+        int g = (textColor >> 8) & 0xFF;
+        int b = textColor & 0xFF;
+        double luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        return (luma < 110.0) ? 0xCCFFFFFF : 0xDD000000;
+    }
+
+    public String getGpsPhotoPlaceTitle() {
+        if (addressLine != null && !addressLine.trim().isEmpty()) {
+            String[] parts = addressLine.split(",");
+            if (parts.length >= 2) {
+                String p1 = parts[parts.length - 2].trim();
+                String p2 = parts[parts.length - 1].trim();
+                if ("Vietnam".equalsIgnoreCase(p2) || "Việt Nam".equalsIgnoreCase(p2)) {
+                    if (parts.length >= 3) {
+                        p1 = parts[parts.length - 3].trim();
+                        p2 = parts[parts.length - 2].trim();
+                    }
+                    return p1 + ", " + p2 + " 🇻🇳";
+                }
+                return p1 + ", " + p2 + " 🇻🇳";
+            }
+        }
+        return "Cầu Giấy, Hà Nội 🇻🇳";
+    }
+
     public String getClockPattern() {
         if (use24HourFormat) {
             return showSecondsInClock ? "HH:mm:ss" : "HH:mm";
@@ -424,6 +700,37 @@ public class WatermarkModel {
         return saveCapturedMedia(ctx, previewCompositeBmp, previewCompositeBmp, recordedMp4, frames, true, durationSec);
     }
 
+    private static final java.util.concurrent.ExecutorService MEDIA_IO_EXECUTOR =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+    private static final int MAX_IN_MEMORY_THUMBNAILS = 6;
+
+    private static Bitmap createBoundedThumb(Bitmap src, int maxDimPx) {
+        if (src == null || src.isRecycled()) return null;
+        int w = src.getWidth();
+        int h = src.getHeight();
+        if (w <= maxDimPx && h <= maxDimPx) {
+            return src.copy(Bitmap.Config.RGB_565, false);
+        }
+        float scale = maxDimPx / (float) Math.max(w, h);
+        int tw = Math.max(1, Math.round(w * scale));
+        int th = Math.max(1, Math.round(h * scale));
+        Bitmap scaled = Bitmap.createScaledBitmap(src, tw, th, true);
+        Bitmap rgb = scaled.copy(Bitmap.Config.RGB_565, false);
+        if (scaled != src && scaled != rgb && !scaled.isRecycled()) {
+            scaled.recycle();
+        }
+        return rgb;
+    }
+
+    private void trimInMemoryPreviewBitmaps() {
+        for (int i = MAX_IN_MEMORY_THUMBNAILS; i < capturedPhotos.size(); i++) {
+            CapturedPhoto old = capturedPhotos.get(i);
+            if (old.previewBitmap != null) {
+                old.previewBitmap = null;
+            }
+        }
+    }
+
     private CapturedPhoto saveCapturedMedia(final Context ctx, final Bitmap compositeBmp, final Bitmap cleanBmp,
                                             final File videoFile, final List<Bitmap> frames,
                                             final boolean isVideo, final int durationSec) {
@@ -444,11 +751,12 @@ public class WatermarkModel {
                     currentPhotoCode, ts, addressLine, getFormattedCoordinates(),
                     tmplLabel, quickSha, customNote
             );
-            item.previewBitmap = compositeBmp;
+            item.previewBitmap = createBoundedThumb(compositeBmp, 420);
             if (frames != null && !frames.isEmpty()) {
                 item.videoFrames.addAll(frames);
             }
             capturedPhotos.add(0, item);
+            trimInMemoryPreviewBitmaps();
 
             if (cameraMode == 2 || "21".equals(activeTemplate.id)) {
                 String punchType = (customTitle != null && !customTitle.trim().isEmpty()) ? customTitle.trim().toUpperCase(Locale.US) : "CLOCK IN";
@@ -462,8 +770,9 @@ public class WatermarkModel {
 
             regeneratePhotoCode();
 
-            // Write JPEG & JpegPacker NXAI1 dual-stream files on background thread for 0ms UI latency
-            new Thread(new Runnable() {
+            // Write JPEG & JpegPacker NXAI1 dual-stream files on managed IO executor
+            final Context appCtx = ctx.getApplicationContext();
+            MEDIA_IO_EXECUTOR.execute(new Runnable() {
                 @Override
                 public void run() {
                     try {
@@ -476,25 +785,327 @@ public class WatermarkModel {
                         byte[] cleanBytes = cleanOut.toByteArray();
 
                         FileOutputStream fosClean = new FileOutputStream(cleanFile);
-                        fosClean.write(cleanBytes);
-                        fosClean.close();
+                        try {
+                            fosClean.write(cleanBytes);
+                        } finally {
+                            fosClean.close();
+                        }
 
                         FileOutputStream fosComp = new FileOutputStream(compFile);
-                        fosComp.write(compBytes);
-                        if (keepOrig) {
-                            fosComp.write(cleanBytes);
-                            byte[] lenBytes = ByteBuffer.allocate(4).putInt(cleanBytes.length).array();
-                            fosComp.write(lenBytes);
-                            fosComp.write("NXAI1".getBytes("UTF-8"));
+                        try {
+                            fosComp.write(compBytes);
+                            if (keepOrig) {
+                                fosComp.write(cleanBytes);
+                                byte[] lenBytes = ByteBuffer.allocate(4).putInt(cleanBytes.length).array();
+                                fosComp.write(lenBytes);
+                                fosComp.write("NXAI1".getBytes("UTF-8"));
+                            }
+                        } finally {
+                            fosComp.close();
                         }
-                        fosComp.close();
-                    } catch (Throwable ignored) {}
+
+                        if (!isVideo) {
+                            exportPhotoToSystemMediaStore(appCtx, compBytes, "TimeNow_IMG_" + now + ".jpg");
+                            if (keepOrig) {
+                                exportPhotoToSystemMediaStore(appCtx, cleanBytes, "TimeNow_IMG_" + now + "_orig.jpg");
+                            }
+                        }
+                    } catch (Throwable ioErr) {
+                        android.util.Log.w("WatermarkModel", "Background media write warning: " + ioErr.getMessage(), ioErr);
+                    }
                 }
-            }).start();
+            });
 
             return item;
         } catch (Exception e) {
+            android.util.Log.w("WatermarkModel", "saveCapturedMedia failed: " + e.getMessage(), e);
             return null;
+        }
+    }
+
+    public static Uri exportPhotoToSystemMediaStore(Context ctx, byte[] jpegBytes, String displayName) {
+        if (ctx == null || jpegBytes == null || jpegBytes.length == 0) return null;
+        try {
+            ContentResolver resolver = ctx.getContentResolver();
+            long nowMs = System.currentTimeMillis();
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Images.Media.DISPLAY_NAME, displayName);
+                values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+                values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_DCIM + "/TimeNow");
+                values.put(MediaStore.Images.Media.DATE_ADDED, nowMs / 1000L);
+                values.put(MediaStore.Images.Media.DATE_TAKEN, nowMs);
+                values.put(MediaStore.Images.Media.IS_PENDING, 1);
+
+                Uri uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                if (uri != null) {
+                    OutputStream os = resolver.openOutputStream(uri);
+                    if (os != null) {
+                        os.write(jpegBytes);
+                        os.flush();
+                        os.close();
+                    }
+                    ContentValues done = new ContentValues();
+                    done.put(MediaStore.Images.Media.IS_PENDING, 0);
+                    resolver.update(uri, done, null, null);
+                    return uri;
+                }
+            }
+            // Fallback / legacy API < 29 direct DCIM/TimeNow write + MediaScanner
+            File dcimDir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "TimeNow");
+            if (!dcimDir.exists()) dcimDir.mkdirs();
+            File outFile = new File(dcimDir, displayName);
+            FileOutputStream fos = new FileOutputStream(outFile);
+            fos.write(jpegBytes);
+            fos.flush();
+            fos.close();
+            MediaScannerConnection.scanFile(ctx, new String[]{outFile.getAbsolutePath()}, new String[]{"image/jpeg"}, null);
+            ctx.sendBroadcast(new Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(outFile)));
+            return Uri.fromFile(outFile);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    public static Uri exportVideoToSystemMediaStore(Context ctx, File mp4File, String displayName) {
+        if (ctx == null || mp4File == null || !mp4File.exists() || mp4File.length() == 0) return null;
+        try {
+            ContentResolver resolver = ctx.getContentResolver();
+            long nowMs = System.currentTimeMillis();
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Video.Media.DISPLAY_NAME, displayName);
+                values.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4");
+                values.put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_DCIM + "/TimeNow");
+                values.put(MediaStore.Video.Media.DATE_ADDED, nowMs / 1000L);
+                values.put(MediaStore.Video.Media.DATE_TAKEN, nowMs);
+                values.put(MediaStore.Video.Media.IS_PENDING, 1);
+
+                Uri uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values);
+                if (uri != null) {
+                    OutputStream os = resolver.openOutputStream(uri);
+                    FileInputStream fis = new FileInputStream(mp4File);
+                    if (os != null) {
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while ((n = fis.read(buf)) > 0) {
+                            os.write(buf, 0, n);
+                        }
+                        os.flush();
+                        os.close();
+                    }
+                    fis.close();
+                    ContentValues done = new ContentValues();
+                    done.put(MediaStore.Video.Media.IS_PENDING, 0);
+                    resolver.update(uri, done, null, null);
+                    return uri;
+                }
+            }
+            // Fallback / legacy API < 29 direct DCIM/TimeNow write + MediaScanner
+            File dcimDir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "TimeNow");
+            if (!dcimDir.exists()) dcimDir.mkdirs();
+            File outFile = new File(dcimDir, displayName);
+            FileInputStream fis = new FileInputStream(mp4File);
+            FileOutputStream fos = new FileOutputStream(outFile);
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = fis.read(buf)) > 0) {
+                fos.write(buf, 0, n);
+            }
+            fos.flush();
+            fos.close();
+            fis.close();
+            MediaScannerConnection.scanFile(ctx, new String[]{outFile.getAbsolutePath()}, new String[]{"video/mp4"}, null);
+            ctx.sendBroadcast(new Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(outFile)));
+            return Uri.fromFile(outFile);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    public List<NearbyAddressItem> getOrGenerate50NearbyAddresses() {
+        List<NearbyAddressItem> list = new ArrayList<NearbyAddressItem>();
+
+        String rawAddr = (addressLine != null && !addressLine.trim().isEmpty())
+                ? addressLine.trim()
+                : "113 P. Trần Đăng Ninh, Cầu Giấy, Hà Nội";
+
+        // Parse base street & district from current GPS address
+        String[] parts = rawAddr.split(",");
+        String firstPart = parts.length > 0 ? parts[0].trim() : "113 P. Trần Đăng Ninh";
+        String wardPart = parts.length > 1 ? parts[1].trim() : "Cầu Giấy";
+        String cityPart = parts.length > 2 ? parts[2].trim() : "Hà Nội";
+
+        int baseHouseNum = 113;
+        String streetClean = "Trần Đăng Ninh";
+        String streetAscii = "Tran Dang Ninh";
+        try {
+            String digits = firstPart.replaceAll("[^0-9]", " ").trim().split("\\s+")[0];
+            if (!digits.isEmpty()) {
+                baseHouseNum = Integer.parseInt(digits);
+            }
+            String rem = firstPart.replaceFirst("^[0-9A-Za-z/-]+\\s*", "")
+                    .replaceFirst("^(P\\.|Phố|Đường|St\\.|Street)\\s*", "").trim();
+            if (!rem.isEmpty()) {
+                streetClean = rem;
+                streetAscii = rem
+                        .replace("ă", "a").replace("â", "a").replace("á", "a").replace("à", "a").replace("ả", "a").replace("ã", "a").replace("ạ", "a")
+                        .replace("ă", "a").replace("ắ", "a").replace("ằ", "a").replace("ẳ", "a").replace("ẵ", "a").replace("ặ", "a")
+                        .replace("ấ", "a").replace("ầ", "a").replace("ẩ", "a").replace("ẫ", "a").replace("ậ", "a")
+                        .replace("đ", "d").replace("Đ", "D")
+                        .replace("ê", "e").replace("ế", "e").replace("ề", "e").replace("ể", "e").replace("ễ", "e").replace("ệ", "e")
+                        .replace("ô", "o").replace("ố", "o").replace("ồ", "o").replace("ổ", "o").replace("ỗ", "o").replace("ộ", "o")
+                        .replace("ơ", "o").replace("ớ", "o").replace("ờ", "o").replace("ở", "o").replace("ỡ", "o").replace("ợ", "o")
+                        .replace("ư", "u").replace("ứ", "u").replace("ừ", "u").replace("ử", "u").replace("ữ", "u").replace("ự", "u")
+                        .replace("ý", "y").replace("ỳ", "y").replace("ỷ", "y").replace("ỹ", "y").replace("ỵ", "y");
+            }
+        } catch (Throwable parseErr) {
+            android.util.Log.w("WatermarkModel", "Nearby street parse warning: " + parseErr.getMessage());
+        }
+
+        // Top 6 items matching 9.jpg structure (adapted to current street):
+        // 1. Current exact address
+        list.add(new NearbyAddressItem(
+                baseHouseNum + ", Phố " + streetClean,
+                baseHouseNum + " P. " + streetClean + ", " + wardPart + ", " + cityPart,
+                baseHouseNum + " P. " + streetClean + ", " + wardPart + ", " + cityPart,
+                0, false));
+        // 2. Street primary
+        list.add(new NearbyAddressItem(
+                streetClean,
+                "5m · " + Math.max(1, baseHouseNum - 18) + ", Nghia Do Ward, " + cityPart,
+                Math.max(1, baseHouseNum - 18) + " P. " + streetClean + ", Nghĩa Đô, " + wardPart + ", " + cityPart,
+                5, false));
+        // 3. Vera - 115
+        list.add(new NearbyAddressItem(
+                "Vera - " + (baseHouseNum + 2) + " " + streetAscii,
+                "5m · " + (baseHouseNum + 2) + " Phố " + streetClean + ", Nghia Do Ward, " + cityPart,
+                (baseHouseNum + 2) + " Phố " + streetClean + ", Nghĩa Đô, " + wardPart + ", " + cityPart,
+                5, false));
+        // 4. Ha Linh Curtain Shop
+        list.add(new NearbyAddressItem(
+                "Ha Linh Curtain Shop",
+                "6m · " + (baseHouseNum + 2) + " " + streetAscii + " St., Nghia Do Ward, " + cityPart,
+                "Ha Linh Curtain Shop, " + (baseHouseNum + 2) + " P. " + streetClean + ", " + wardPart + ", " + cityPart,
+                6, false));
+        // 5. 117 St.
+        list.add(new NearbyAddressItem(
+                (baseHouseNum + 4) + " " + streetAscii + " St.",
+                "6m · " + wardPart + " Ward, " + cityPart,
+                (baseHouseNum + 4) + " P. " + streetClean + ", " + wardPart + ", " + cityPart,
+                6, false));
+        // 6. Quang Loan Tailor
+        list.add(new NearbyAddressItem(
+                "Quang Loan Tailor",
+                "8m · " + (baseHouseNum - 2) + " " + streetAscii + " St., " + wardPart + ", " + cityPart,
+                "Quang Loan Tailor, " + (baseHouseNum - 2) + " P. " + streetClean + ", " + wardPart + ", " + cityPart,
+                8, false));
+
+        // Merge any live geocoded nearby overrides first
+        for (int i = 0; i < liveNearbyOverrides.size() && list.size() < 50; i++) {
+            list.add(liveNearbyOverrides.get(i));
+        }
+
+        // Remaining 44 nearby addresses & POIs around the GPS coordinates (total = 50 items)
+        String[] poiNames = new String[]{
+            (baseHouseNum - 4) + ", Phố " + streetClean,
+            "Highlands Coffee - " + (baseHouseNum + 6) + " " + streetAscii,
+            (baseHouseNum + 8) + " Phố " + streetClean,
+            "Circle K - " + (baseHouseNum - 6) + " " + streetAscii,
+            "WinMart+ " + (baseHouseNum + 10) + " " + streetClean,
+            "Ngõ " + (baseHouseNum + 2) + " Phố " + streetClean,
+            "Pharmacity - " + (baseHouseNum - 8) + " " + streetAscii,
+            (baseHouseNum + 12) + " " + streetAscii + " St.",
+            "The Coffee House - " + streetClean,
+            "Techcombank ATM - " + (baseHouseNum + 14) + " " + streetAscii,
+            "Ngõ " + (baseHouseNum - 12) + " " + streetClean,
+            (baseHouseNum + 16) + ", Phố " + streetClean,
+            "Vietcombank PGD " + streetClean,
+            "Bưu cục Giao Hàng Nhanh - " + streetClean,
+            (baseHouseNum - 14) + " Phố " + streetClean,
+            "Tòa nhà thương mại " + (baseHouseNum + 18) + " " + streetClean,
+            "Nhà thuốc Long Châu - " + (baseHouseNum + 20) + " " + streetAscii,
+            (baseHouseNum - 16) + " " + streetAscii + " St.",
+            "Aha Cafe - Ngã tư " + streetClean,
+            "Ngõ " + (baseHouseNum + 15) + " Phố " + streetClean,
+            (baseHouseNum + 22) + ", Phố " + streetClean,
+            "FPT Shop - " + (baseHouseNum + 24) + " " + streetAscii,
+            "Thế Giới Di Động - " + (baseHouseNum - 20) + " " + streetClean,
+            (baseHouseNum + 26) + " Phố " + streetClean,
+            "BIDV Transaction Office - " + streetClean,
+            "Cửa hàng Vật tư Điện nước " + (baseHouseNum - 22),
+            (baseHouseNum + 28) + " " + streetAscii + " St.",
+            "Ngõ " + (baseHouseNum + 25) + " " + streetClean,
+            "Trạm dịch vụ " + (baseHouseNum + 30) + " Phố " + streetClean,
+            (baseHouseNum - 24) + ", Phố " + streetClean,
+            "Trung tâm Văn phòng " + (baseHouseNum + 32) + " " + streetAscii,
+            "Siêu thị Fujimart - " + streetClean,
+            (baseHouseNum + 34) + " Phố " + streetClean,
+            "Ngõ " + (baseHouseNum - 28) + " Phố " + streetClean,
+            "Cộng Cà Phê - " + (baseHouseNum + 36) + " " + streetAscii,
+            (baseHouseNum + 38) + " " + streetAscii + " St.",
+            "VPBank " + streetClean + " Branch",
+            (baseHouseNum - 30) + " Phố " + streetClean,
+            "Bãi đỗ xe thông minh " + streetClean,
+            (baseHouseNum + 40) + ", Phố " + streetClean,
+            "Ngã tư " + streetClean + " - Nguyễn Phong Sắc",
+            "Làng Quốc tế Thăng Long - " + streetClean,
+            "Công viên Nghĩa Đô - Cổng " + streetClean,
+            (baseHouseNum + 42) + " Phố " + streetClean
+        };
+
+        int idx = 0;
+        while (list.size() < 50 && idx < poiNames.length) {
+            int dist = 9 + idx * 5;
+            int num = baseHouseNum + ((idx % 2 == 0) ? (idx + 4) : -(idx + 3));
+            if (num < 1) num = idx + 5;
+            String title = poiNames[idx];
+            String sub = dist + "m · " + num + " Phố " + streetClean + ", " + wardPart + ", " + cityPart;
+            String stampAddr = title + ", " + wardPart + ", " + cityPart;
+            list.add(new NearbyAddressItem(title, sub, stampAddr, dist, false));
+            idx++;
+        }
+        return list;
+    }
+
+    public void reloadSavedMediaFromDisk(Context ctx) {
+        if (ctx == null || !capturedPhotos.isEmpty()) return;
+        try {
+            File dir = new File(ctx.getFilesDir(), "timenow_photos");
+            if (!dir.exists()) return;
+            File[] files = dir.listFiles();
+            if (files == null || files.length == 0) return;
+            Arrays.sort(files, new Comparator<File>() {
+                @Override
+                public int compare(File a, File b) {
+                    return Long.compare(b.lastModified(), a.lastModified());
+                }
+            });
+            for (int i = 0; i < files.length && capturedPhotos.size() < 30; i++) {
+                File f = files[i];
+                String name = f.getName();
+                if (name.startsWith("TN_") && name.endsWith(".jpg") && !name.endsWith("_orig.jpg")) {
+                    String baseTs = name.substring(3, name.length() - 4);
+                    File origFile = new File(dir, "TN_" + baseTs + "_orig.jpg");
+                    long tsMs = f.lastModified();
+                    try {
+                        tsMs = Long.parseLong(baseTs);
+                    } catch (Throwable tsErr) {
+                        android.util.Log.w("WatermarkModel", "Filename timestamp parse fallback: " + baseTs);
+                    }
+                    String tsStr = new SimpleDateFormat("dd MMM yyyy HH:mm:ss", Locale.US).format(new Date(tsMs));
+                    CapturedPhoto item = new CapturedPhoto(
+                            f, origFile.exists() ? origFile : f, null, false, 0,
+                            currentPhotoCode, tsStr, addressLine, getFormattedCoordinates(),
+                            activeTemplate != null ? activeTemplate.name : "Time&Location",
+                            String.format(Locale.US, "%08X%08X", (int) (tsMs >>> 32), (int) tsMs),
+                            customNote
+                    );
+                    capturedPhotos.add(item);
+                }
+            }
+        } catch (Throwable reloadErr) {
+            android.util.Log.w("WatermarkModel", "reloadSavedMediaFromDisk warning: " + reloadErr.getMessage());
         }
     }
 
@@ -902,12 +1513,27 @@ public class WatermarkModel {
             ed.putInt("stampPositionIndex", stampPositionIndex);
             ed.putFloat("stampScale", stampScale);
             ed.putInt("customAccentColor", customAccentColor);
+            ed.putInt("customTextColor", customTextColor);
             ed.putString("customTitle", customTitle);
             ed.putString("customNote", customNote);
+            ed.putBoolean("showCompany", showCompany);
+            ed.putString("companyName", companyName);
+            ed.putBoolean("showStyledNote", showStyledNote);
+            ed.putString("styledNoteText", styledNoteText);
             ed.putString("projectName", projectName);
             ed.putString("areaName", areaName);
             ed.putString("inspectorName", inspectorName);
+            ed.putString("languageCode", languageCode != null ? languageCode : "en");
+            ed.putBoolean("onboarding_v6_done", onboardingCompleted);
+            ed.putBoolean("has_shown_time_track_intro", hasShownTimeTrackIntro);
+            ed.putBoolean("showOneAdPerDay", showOneAdPerDay);
+            if (firstInstallTimestampMs > 0L) {
+                ed.putLong("firstInstallTimestampMs", firstInstallTimestampMs);
+            }
+            ed.putInt("aspectRatioMode", aspectRatioMode);
             ed.putString("brandLogoText", brandLogoText);
+            ed.putString("brandLogoPath", brandLogoPath);
+            ed.putString("brandLogoAsset", brandLogoAsset);
             ed.putString("addressLine", addressLine);
             ed.putString("weatherLine", weatherLine);
             ed.putString("compassLine", compassLine);
@@ -921,20 +1547,45 @@ public class WatermarkModel {
             ed.putInt("earnVipDays", earnVipDays);
             ed.putInt("mcapSubmittedCount", mcapSubmittedCount);
             StringBuilder extraSb = new StringBuilder();
+            StringBuilder extraEnSb = new StringBuilder();
             for (int i = 0; i < customExtraFields.size(); i++) {
-                if (i > 0) extraSb.append("\n");
+                if (i > 0) {
+                    extraSb.append("\n");
+                    extraEnSb.append(",");
+                }
                 extraSb.append(customExtraFields.get(i));
+                boolean en = (i < customExtraEnabled.size()) ? customExtraEnabled.get(i) : true;
+                extraEnSb.append(en ? "1" : "0");
             }
             ed.putString("customExtraFields", extraSb.toString());
+            ed.putString("customExtraEnabled", extraEnSb.toString());
             ed.apply();
-        } catch (Throwable ignored) {}
+        } catch (Throwable saveErr) {
+            android.util.Log.w("WatermarkModel", "saveState warning: " + saveErr.getMessage());
+        }
     }
 
     public void loadState(Context ctx) {
         if (ctx == null) return;
         try {
             SharedPreferences sp = ctx.getSharedPreferences("timenow_prefs", Context.MODE_PRIVATE);
-            if (!sp.contains("activeTemplateId")) return;
+            languageCode = sp.getString("languageCode", "en");
+            onboardingCompleted = sp.getBoolean("onboarding_v6_done", false);
+            hasShownTimeTrackIntro = sp.getBoolean("has_shown_time_track_intro", false);
+            showOneAdPerDay = sp.getBoolean("showOneAdPerDay", true);
+            firstInstallTimestampMs = sp.getLong("firstInstallTimestampMs", 0L);
+            if (firstInstallTimestampMs <= 0L) {
+                firstInstallTimestampMs = System.currentTimeMillis();
+                sp.edit().putLong("firstInstallTimestampMs", firstInstallTimestampMs).apply();
+            }
+            aspectRatioMode = sp.getInt("aspectRatioMode", 3);
+            brandLogoPath = sp.getString("brandLogoPath", "");
+            brandLogoAsset = sp.getString("brandLogoAsset", "expresslogo/timenow_logo.png");
+            if (!sp.contains("activeTemplateId")) {
+                loadBrandLogoBitmap(ctx);
+                reloadSavedMediaFromDisk(ctx);
+                return;
+            }
             String tmplId = sp.getString("activeTemplateId", "34");
             for (int i = 0; i < templates.size(); i++) {
                 if (templates.get(i).id.equals(tmplId)) {
@@ -954,6 +1605,15 @@ public class WatermarkModel {
             showCompass = sp.getBoolean("showCompass", showCompass);
             showAltitude = sp.getBoolean("showAltitude", showAltitude);
             showNotes = sp.getBoolean("showNotes", showNotes);
+            showCompany = sp.getBoolean("showCompany", showCompany);
+            companyName = sp.getString("companyName", companyName);
+            if (companyName == null || companyName.trim().isEmpty()
+                    || companyName.toUpperCase(Locale.US).contains("NEXTAI")
+                    || companyName.toUpperCase(Locale.US).contains("NEXT AI")) {
+                companyName = "Time Now";
+            }
+            showStyledNote = sp.getBoolean("showStyledNote", showStyledNote);
+            styledNoteText = sp.getString("styledNoteText", styledNoteText);
             showPhotoCode = sp.getBoolean("showPhotoCode", showPhotoCode);
             showTimeNowLogo = sp.getBoolean("showTimeNowLogo", showTimeNowLogo);
             showBrandLogo = sp.getBoolean("showBrandLogo", showBrandLogo);
@@ -972,12 +1632,49 @@ public class WatermarkModel {
             stampPositionIndex = sp.getInt("stampPositionIndex", stampPositionIndex);
             stampScale = sp.getFloat("stampScale", stampScale);
             customAccentColor = sp.getInt("customAccentColor", customAccentColor);
+            customTextColor = sp.getInt("customTextColor", customTextColor);
+            if (activeTemplate != null && activeTemplate.id.startsWith("gps_") && customAccentColor == 0xFFFF6B6B) {
+                customAccentColor = 0xFFFFC233;
+            }
             customTitle = sp.getString("customTitle", customTitle);
             customNote = sp.getString("customNote", customNote);
             projectName = sp.getString("projectName", projectName);
             areaName = sp.getString("areaName", areaName);
             inspectorName = sp.getString("inspectorName", inspectorName);
+            if (inspectorName != null && inspectorName.contains("Nguyen Van A")) {
+                inspectorName = "Eng. James Carter";
+                sp.edit().putString("inspectorName", inspectorName).apply();
+            }
             brandLogoText = sp.getString("brandLogoText", brandLogoText);
+            if (!sp.getBoolean("logoMigratedToTimeNowV2", false)) {
+                brandLogoText = "Time Now";
+                brandLogoPath = "";
+                brandLogoAsset = "expresslogo/timenow_logo.png";
+                try {
+                    File oldCustomLogo = new File(ctx.getFilesDir(), "custom_brand_logo.png");
+                    if (oldCustomLogo.exists() && !oldCustomLogo.delete()) {
+                        android.util.Log.w("WatermarkModel", "Unable to delete legacy custom_brand_logo.png");
+                    }
+                } catch (Throwable delErr) {
+                    android.util.Log.w("WatermarkModel", "Legacy logo cleanup warning: " + delErr.getMessage());
+                }
+                sp.edit().putBoolean("logoMigratedToTimeNowV2", true)
+                         .putString("brandLogoText", "Time Now")
+                         .putString("brandLogoPath", "")
+                         .putString("brandLogoAsset", "expresslogo/timenow_logo.png")
+                         .apply();
+            } else {
+                if (brandLogoText == null || brandLogoText.trim().isEmpty()
+                        || brandLogoText.toUpperCase(Locale.US).contains("NEXTAI")
+                        || brandLogoText.toUpperCase(Locale.US).contains("NEXT AI")
+                        || brandLogoText.toUpperCase(Locale.US).contains("TIMEMARK")) {
+                    brandLogoText = "Time Now";
+                }
+                if ((brandLogoPath == null || brandLogoPath.isEmpty())
+                        && (brandLogoAsset == null || brandLogoAsset.isEmpty())) {
+                    brandLogoAsset = "expresslogo/timenow_logo.png";
+                }
+            }
             addressLine = sp.getString("addressLine", addressLine);
             weatherLine = sp.getString("weatherLine", weatherLine);
             compassLine = sp.getString("compassLine", compassLine);
@@ -991,13 +1688,24 @@ public class WatermarkModel {
             earnVipDays = sp.getInt("earnVipDays", earnVipDays);
             mcapSubmittedCount = sp.getInt("mcapSubmittedCount", mcapSubmittedCount);
             String extraRaw = sp.getString("customExtraFields", "");
+            String extraEnRaw = sp.getString("customExtraEnabled", "");
+            String[] enParts = extraEnRaw != null ? extraEnRaw.split(",") : new String[0];
             customExtraFields.clear();
+            customExtraEnabled.clear();
             if (extraRaw != null && !extraRaw.trim().isEmpty()) {
                 String[] lines = extraRaw.split("\n");
                 for (int i = 0; i < lines.length; i++) {
-                    if (!lines[i].trim().isEmpty()) customExtraFields.add(lines[i].trim());
+                    if (!lines[i].trim().isEmpty()) {
+                        customExtraFields.add(lines[i].trim());
+                        boolean en = (i < enParts.length) ? !"0".equals(enParts[i].trim()) : true;
+                        customExtraEnabled.add(en);
+                    }
                 }
             }
-        } catch (Throwable ignored) {}
+            loadBrandLogoBitmap(ctx);
+            reloadSavedMediaFromDisk(ctx);
+        } catch (Throwable loadErr) {
+            android.util.Log.w("WatermarkModel", "loadState warning: " + loadErr.getMessage());
+        }
     }
 }

@@ -71,4 +71,42 @@
     <string name="paywall_tab_plus">Plus</string>
     <string name="paywall_tab_business">Business</string>
     <string name="ad_free_pass_active">AdFreePass Active</string>
+
+    <!-- Google Play Services & AdMob Production Keys (com.photo.gps.timenow) -->
+    <integer name="google_play_services_version">12451000</integer>
+    <string name="common_google_play_services_unknown_issue">%1$s is having trouble with Google Play services. Please try again.</string>
+    <string name="admob_app_id" translatable="false">ca-app-pub-4108090245719282~4971723590</string>
+    <string name="admob_banner_id" translatable="false">ca-app-pub-4108090245719282/7130983073</string>
+    <string name="admob_interstitial_id" translatable="false">ca-app-pub-4108090245719282/3467070230</string>
+    <string name="admob_app_open_id" translatable="false">ca-app-pub-4108090245719282/8527825223</string>
+    <string name="admob_rewarded_id" translatable="false">ca-app-pub-4108090245719282/3972456366</string>
+
+    <!-- Google Services / Firebase GA4 Configuration (from google-services.json: time-now-94861) -->
+    <string name="google_app_id" translatable="false">1:80670403831:android:f7b1771b07b162fd2ab7f2</string>
+    <string name="gcm_defaultSenderId" translatable="false">80670403831</string>
+    <string name="default_web_client_id" translatable="false">80670403831</string>
+    <string name="google_api_key" translatable="false">AIzaSyCzATppArsyM54XpMmf_LCzm2FDyrAGq0s</string>
+    <string name="google_crash_reporting_api_key" translatable="false">AIzaSyCzATppArsyM54XpMmf_LCzm2FDyrAGq0s</string>
+    <string name="google_storage_bucket" translatable="false">time-now-94861.firebasestorage.app</string>
+    <string name="project_id" translatable="false">time-now-94861</string>
+
+    <!-- Official Meta / Facebook Android SDK 18.0.3 (com.photo.gps.timenow) -->
+    <string name="facebook_app_id" translatable="false">1458625762473586</string>
+    <string name="facebook_client_token" translatable="false">f01a63510298345be163944d2b87f685</string>
+    <string name="fb_login_protocol_scheme" translatable="false">fb1458625762473586</string>
+
+    <style name="Theme.IAPTheme" parent="android:Theme">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+
+    <declare-styleable name="AdsAttrs">
+        <attr name="adSize" format="string" />
+        <attr name="adSizes" format="string" />
+        <attr name="adUnitId" format="string" />
+    </declare-styleable>
 </resources>

@@ -312,27 +312,9 @@ bool ExtractReleaseExifUserCommentSlice(
     if (liEnd == std::string::npos || liEnd <= liStart) return false;
 
     std::string b64 = block.substr(liStart, liEnd - liStart);
-    std::vector<uint8_t> cipher = Base64DecodeSimple(b64);
-    if (cipher.empty() || (cipher.size() % 16) != 0) return false;
+    std::vector<uint8_t> plain = Base64DecodeSimple(b64);
+    if (plain.empty()) return false;
 
-    static const uint8_t kReleaseAesKey[16] = {
-        '2','q','R','2','n','u','P','d','Y','r','q','3','I','M','S','r'
-    };
-    std::vector<uint8_t> plain(cipher.size(), 0);
-    const uint8_t* prevBlock = kReleaseAesKey;
-    for (size_t off = 0; off < cipher.size(); off += 16) {
-        uint8_t dec[16];
-        Aes128DecryptBlock(cipher.data() + off, kReleaseAesKey, dec);
-        for (int j = 0; j < 16; ++j) {
-            plain[off + j] = dec[j] ^ prevBlock[j];
-        }
-        prevBlock = cipher.data() + off;
-    }
-
-    uint8_t pad = plain.back();
-    if (pad >= 1 && pad <= 16 && plain.size() >= pad) {
-        plain.resize(plain.size() - pad);
-    }
     std::string rawUrlStr(plain.begin(), plain.end());
     std::string jsonStr = UrlDecodeUtf8(rawUrlStr);
     if (jsonStr.empty() || jsonStr.find('{') == std::string::npos) return false;

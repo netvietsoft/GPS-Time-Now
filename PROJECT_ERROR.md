@@ -10,6 +10,8 @@
 | [ERR-20261026-004](#err-20261026-004--sensetime-sensemars-commercial-license-applicationid-binding-failure-on-rebrand) | RESOLVED | S1 HIGH | Android Camera Beauty & Filter Pipeline (`com.nextai.camera`) | `SenseMARS license validation failed: package com.nextai.camera != com.oceangalaxy.camera.new` | 2026-10-26 | Agent 1 - ARCHITECT |
 | [ERR-20261026-005](#err-20261026-005--samsung-knox-adb-package-verifier-hang-and-ephemeral-keystore-signature-mismatch) | RESOLVED | S1 HIGH | Android Command-Line APK Build & Wireless ADB Deploy (`build_and_install_apk.ps1`) | `INSTALL_FAILED_VERIFICATION_FAILURE` / `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | 2026-10-26 | Agent 6 - TESTER |
 | [ERR-20261026-006](#err-20261026-006--android-16-api-36-edge-to-edge-inset-overlap-and-live-watermark-clock-text-wrapping-on-sm-a075f) | RESOLVED | S1 HIGH | Original Timemark UI Baseline (`MainActivity.java`) on Samsung Galaxy A07 (`SM-A075F`) | Top 52dp bar overlapped status bar; `36sp` `BebasNeue` clock wrapped vertically (`11` / `:1` / `2`); mode tabs clipped | 2026-10-26 | Agent 3 - FRONTEND |
+| [ERR-20261120-007](#err-20261120-007--37-of-50-languages-untranslated-in-i18n-and-rtl-bidi-misalignment) | RESOLVED | S1 HIGH | Internationalization (`I18n.java`, `LanguagePickerDialog.java`, `OriginalDialogs.java`) | Selecting 37/50 languages (e.g., `zh-TW`, `uk`, `tr`, `it`) kept UI in English; Onboarding CTA only checked `"vi"`; RTL names right-aligned | 2026-11-20 | Agent 3 - FRONTEND |
+| [ERR-20261120-008](#err-20261120-008--play-console-versioncode-3-already-used-and-explicit-asset-folder-packaging) | RESOLVED | S2 MEDIUM | Android Release Packaging (`AndroidManifest.xml`, `build.gradle.kts`, `build_and_install_apk.ps1`) | `Version code 3 has already been used. Try another version code.` + new `assets/*` dirs omitted unless explicitly copied in build script | 2026-11-20 | Agent 6 - TESTER |
 
 ---
 
@@ -527,3 +529,80 @@ Always inspect live device screenshots via `adb exec-out screencap -p` immediate
 | Time | Agent | Change |
 |---|---|---|
 | 2026-10-26T08:05:00Z | Agent 3 - FRONTEND | Fixed Android 16 insets, single-line clock, dark flash icon, and verified via live screenshots |
+
+---
+
+## ERR-20261120-007 — 37 of 50 languages untranslated in `I18n` and RTL BiDi misalignment
+
+- Status: RESOLVED
+- Severity: S1 HIGH
+- Component/Module: Internationalization (`I18n.java`, `I18nCatalogParser.java`, `LanguagePickerDialog.java`, `LanguageRowFactory.java`, `assets/i18n/translations.json`)
+- Environment: Android API 36 (`WORKTREE1`, Samsung Galaxy A07 `SM-A075F`)
+- Version/Commit: `v3.0.1` (`versionCode=4`)
+- First seen: 2026-11-20
+- Last seen: 2026-11-20
+- Resolved at: 2026-11-20T15:56:00Z
+- Owner/Agent: Agent 3 - FRONTEND
+- Recurrence count: 1
+- Tags: `i18n`, `localization`, `rtl`, `bidi`, `json-asset`
+
+### Summary
+
+FACT: `I18n.LANGUAGES` advertised 50 languages, but hardcoded `I18n.DICT` only contained 12 partial non-English maps (missing >50% of newer EN keys), leaving 37 languages (`zh-TW`, `uk`, `tr`, `it`, `pl`, `nl`, `ms`, `fil`, `bn`, etc.) silently stuck in English. Additionally, Onboarding Step 3 hardcoded `"vi".equalsIgnoreCase(...) ? "Tiếp tục" : "Continue"`, `I18n.DICT.get(code)` was case-sensitive, and RTL language labels (`العربية`, `فارسی`, `اردو`, `עברית`) aligned to the right edge instead of left-aligning next to flags.
+
+### Root cause
+
+CONFIRMED (FACT): Inline Java `HashMap` translations exceeded `AGENTS.md` file-size limits (`547` lines) while covering only 12 partial languages and lacked an automated key-parity test gate.
+
+### Resolution / Mitigation
+
+1. Moved all 49 non-English dictionaries (× 112 canonical keys = 5,488 entries, preserving `"Time Now"` brand text) into UTF-8 `assets/i18n/translations.json` (`268.3 KB`) packaged into both APK and AAB.
+2. Created pure-Java `I18nCatalogParser` (case-insensitive language codes + backward-compatible EN-to-key reverse index) and shrank `I18n.java` to `198` lines with `I18n.init(this)` called in `NextAiApplication` & `MainActivity`.
+3. Extracted `LanguagePickerDialog` + `LanguageRowFactory` with live chrome refresh on tap and explicit `Gravity.LEFT` + `TEXT_DIRECTION_LTR` on row labels; wired `I18n.tr` across Home, Settings Drawer, Full Settings, Paywall, Ads Policy, Limited Offer, and Rate Us.
+
+### Verification
+
+- Test/command: `java -cp build/jvm_tests com.nextai.camera.i18n.I18nCatalogTest app/src/main/assets/i18n/translations.json` + live ADB testing on Samsung A07 (`SM-A075F`).
+- Result: `[I18nCatalogTest] PASS (50/50 languages x 112 canonical keys = 100% synced, 0 dead languages)`; live screenshots confirmed `uk`, `zh-TW`, `en` switching, RTL left-alignment, and persistence across restart.
+
+### Prevention / Guardrail
+
+Always maintain translations in `assets/i18n/translations.json` and run `I18nCatalogTest` whenever adding new UI keys or languages (see [ACQ-20261120-007](file:///E:/Decompiler/APP/IMAGE/Timemark/CONVERT/WORKTREE1/ACQUIREMENTS.md#acq-20261120-007--data-driven-json-asset-catalog-pattern-with-zero-dependency-jvm-verification)).
+
+---
+
+## ERR-20261120-008 — Play Console `versionCode 3` already used & explicit asset folder packaging
+
+- Status: RESOLVED
+- Severity: S2 MEDIUM
+- Component/Module: Android Build & Release Pipeline (`AndroidManifest.xml`, `build.gradle.kts`, `build_and_install_apk.ps1`)
+- Environment: Google Play Console upload + Windows 11 PowerShell SDK build pipeline
+- Version/Commit: `v3.0.1` (`versionCode=4`)
+- First seen: 2026-11-20
+- Last seen: 2026-11-20
+- Resolved at: 2026-11-20T16:12:00Z
+- Owner/Agent: Agent 6 - TESTER
+- Recurrence count: 1
+- Tags: `play-console`, `versionCode`, `aab`, `assets-packaging`
+
+### Summary
+
+FACT: Uploading `com.photo.gps.timenow-v3.0.0-release.aab` (`versionCode=3`) to Google Play Console failed with `Version code 3 has already been used. Try another version code.` Additionally, `build_and_install_apk.ps1` copies explicit `assets/<subdir>` folders into `$stageDir` (APK) and `$aabBaseDir` (AAB), meaning any newly added asset directory (`assets/notifications`, `assets/i18n`) must be registered in both staging sections.
+
+### Root cause
+
+CONFIRMED (FACT): Previous internal/test track upload on Play Console already consumed `versionCode = 3`, while `AndroidManifest.xml` and `build.gradle.kts` still held `3`.
+
+### Resolution / Mitigation
+
+1. Bumped `versionCode = 4` and `versionName = "3.0.1"` identically in `AndroidManifest.xml` and `build.gradle.kts`.
+2. Verified both `assets/notifications/*.json` and `assets/i18n/*.json` are copied in both APK `$stageDir` and AAB `$aabBaseDir` blocks of `build_and_install_apk.ps1`.
+
+### Verification
+
+- Test/command: `aapt2 dump badging TimeNow-Release-v3.0.1-arm64.apk`, `jarsigner -verify com.photo.gps.timenow-v3.0.1-release.aab`, and `jar tf` asset listing on the signed AAB.
+- Result: `versionCode='4' versionName='3.0.1'`, `jar verified.`, both `base/assets/i18n/translations.json` and `base/assets/notifications/time_now_notifications_365_days_en.json` confirmed inside AAB (`5.99 MB`).
+
+### Prevention / Guardrail
+
+Always increment `versionCode` in both `AndroidManifest.xml` and `build.gradle.kts` before every Play Console upload, and verify `aapt2 dump badging` + `jar tf` on the final AAB before handoff.

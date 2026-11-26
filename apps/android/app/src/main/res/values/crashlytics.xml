@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Required by Firebase Crashlytics 19.0.3 (CommonUtils.getMappingFileId) -->
+    <string name="com.google.firebase.crashlytics.mapping_file_id" translatable="false">7c4e9b218f6a4035d1e8c72a9b4f6034</string>
+</resources>

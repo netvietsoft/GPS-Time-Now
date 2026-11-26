@@ -31,7 +31,7 @@ Every AI Agent (Claude Code, Antigravity, Codex, DeepSeek, Cline, Roo Code) MUST
 
 ---
 
-## 3. The 24 Hard Laws for All AI Agents
+## 3. The 29 Hard Laws for All AI Agents
 
 1. **Never modify code/config/data without a valid `TASK ID`** (or `INCIDENT ID` for emergency hotfixes; read-only audits may use `REQUEST`/`AUDIT ID`).
 2. **Never modify files outside your assigned task scope** (`files_allowed` vs `files_forbidden`).
@@ -57,6 +57,11 @@ Every AI Agent (Claude Code, Antigravity, Codex, DeepSeek, Cline, Roo Code) MUST
 22. **Never mark an error `RESOLVED` without repeatable verification and a prevention guardrail**.
 23. **Always update durable project knowledge (`PROJECT_ERROR.md` / `ACQUIREMENTS.md`)** when a reusable error or engineering principle is discovered.
 24. **Never store live secrets, private keys, or personal data in project-memory files**; document missing production keys in [`Tasksrequiring.md`](file:///E:/Decompiler/APP/IMAGE/Timemark/CONVERT/Tasksrequiring.md).
+25. **Enforce Anti-Vibe-Code Readability Caps**: Keep files `<= 500` lines (target `<= 350`), methods `<= 80` lines (target `<= 40`), nesting `<= 3`, and never expand legacy God-Classes (`OriginalDialogs.java`, `MainActivity.java`, `WatermarkModel.java`) with inline features.
+26. **Never ship Production Mocks, Swallowed Exceptions, or Hardcoded Dev Endpoints**: Forbid `catch (Throwable ignored) {}` on critical paths, fake billing flows, LAN collector IPs, unrotated log files, or misleading `Test*` production names.
+27. **Enforce Lifecycle, Memory & Cold-Start Hygiene**: Clean up `Handler`, `Animator`, `Listener`, `Bitmap`, and hardware resources in `onDestroy()`/`onDismiss()`; avoid unmanaged `new Thread`, huge in-memory `Bitmap` buffers, and unreferenced native `.so` cold-start loads.
+28. **Maintain Single Source of Truth Architecture**: Never leave uncompiled split-brain codebases (`.kt` vs `.java`) or drifted manifests/Gradle/build-script configs; keep clean UI/State/Domain/Data separation with unit tests on core logic.
+29. **Mandatory Pre-Edit Architecture & Refactor Gate**: Before writing new features in high-debt areas, audit architecture against `Docs/rules.md` Section 6 and explicitly report P0/P1/P2 refactor needs to the user first.
 
 ---
 

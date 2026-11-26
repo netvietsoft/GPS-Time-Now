@@ -1,409 +1,690 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="vi">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NextAI Super Admin CMS — Enterprise Camera, Teamspace & Embodied AI</title>
+  <title>NextAI Super Admin CMS — 7-Module Enterprise Control Center</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
-    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; background: #090d16; color: #e2e8f0; }
-    .glass { background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(12px); border: 1px solid rgba(51, 65, 85, 0.6); }
-    .tab-btn.active { background: linear-gradient(135deg, #2563eb, #06b6d4); color: white; border-color: transparent; }
-    pre { scrollbar-width: thin; }
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #F8FAFC;
+      color: #0F172A;
+    }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    .card {
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 14px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+    }
+    .nav-btn {
+      transition: all 0.15s ease;
+    }
+    .nav-btn.active {
+      background-color: #EFF6FF;
+      color: #2563EB;
+      border-color: #BFDBFE;
+      font-weight: 600;
+    }
   </style>
 </head>
-<body class="min-h-screen flex flex-col">
+<body class="min-h-screen flex flex-col bg-[#F8FAFC] text-[#0F172A]">
   <!-- Top Header -->
-  <header class="glass sticky top-0 z-30 px-6 py-3.5 flex flex-wrap items-center justify-between gap-4 border-b border-slate-800">
+  <header class="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
     <div class="flex items-center gap-3">
-      <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-cyan-500 flex items-center justify-center font-black text-white text-lg shadow-lg shadow-blue-500/20">NX</div>
+      <div class="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center font-extrabold text-white shadow-sm">NX</div>
       <div>
-        <div class="flex items-center gap-2">
-          <h1 class="text-lg font-bold tracking-tight text-white">NextAI Super Admin CMS</h1>
-          <span class="px-2 py-0.5 text-xs font-semibold rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">v10.0.281 PROD</span>
+        <div class="flex items-center gap-2.5">
+          <h1 class="text-lg font-bold tracking-tight text-slate-900">NextAI Super Admin CMS</h1>
+          <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-blue-50 text-blue-700 border border-blue-200">v10.0.281-Light</span>
+          <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">177 Endpoints Active</span>
         </div>
-        <p class="text-xs text-slate-400">nextai.global • nextai.solution • nextai.technology • 177 APIs • 42 Relational + OLAP Tables</p>
+        <p class="text-xs text-slate-500">Hệ thống Quản trị Trung tâm • Chấm công Geofence • Watermark Studio • VerifyAuth • 42 Bảng Quan Hệ + 6 Bảng OLAP</p>
       </div>
     </div>
-    <div class="flex items-center gap-3 text-xs">
-      <a href="/truth" target="_blank" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-400 border border-slate-700 font-medium transition">🛡️ Truth H5 Portal</a>
-      <a href="/teamspace" target="_blank" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-blue-400 border border-slate-700 font-medium transition">🏢 Teamspace Web SaaS</a>
-      <a href="/api/catalog" target="_blank" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-400 border border-slate-700 font-medium transition">📜 177 API Catalog JSON</a>
-      <a href="/health" target="_blank" class="px-3 py-1.5 rounded-lg bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 border border-emerald-700/50 font-medium transition">⚡ Health Status</a>
+    <div class="flex items-center gap-2.5">
+      <a href="/teamspace" class="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition">Mở Teamspace Portal ↗</a>
+      <a href="/truth" class="px-3.5 py-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-700 border border-emerald-200 transition">Truth Verification Center ↗</a>
+      <a href="/api/catalog" target="_blank" class="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white shadow-sm transition">JSON Catalog (177 APIs)</a>
     </div>
   </header>
 
-  <!-- Main Content Layout -->
-  <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6 p-6 max-w-[1600px] w-full mx-auto">
-    <!-- Sidebar Navigation (7 CMS Modules) -->
-    <aside class="lg:col-span-3 space-y-2">
-      <div class="glass rounded-2xl p-4 space-y-1.5">
-        <div class="text-xs font-semibold uppercase tracking-wider text-slate-400 px-2 pb-2">7 Core CMS Modules</div>
-        <button onclick="switchTab('m1')" id="btn-m1" class="tab-btn active w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-medium border border-slate-800 transition flex items-center justify-between">
-          <span>1. Watermark Studio CMS</span><span class="text-xs opacity-75">PGC/UGC</span>
-        </button>
-        <button onclick="switchTab('m2')" id="btn-m2" class="tab-btn w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-medium border border-slate-800 hover:bg-slate-800/60 transition flex items-center justify-between">
-          <span>2. Teamspace & PostGIS Geofence</span><span class="text-xs opacity-75">B2B SaaS</span>
-        </button>
-        <button onclick="switchTab('m3')" id="btn-m3" class="tab-btn w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-medium border border-slate-800 hover:bg-slate-800/60 transition flex items-center justify-between">
-          <span>3. Anti-Fake & Truth Center</span><span class="text-xs opacity-75">Aegis/HMAC</span>
-        </button>
-        <button onclick="switchTab('m4')" id="btn-m4" class="tab-btn w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-medium border border-slate-800 hover:bg-slate-800/60 transition flex items-center justify-between">
-          <span>4. Billing, Plus VIP & Stripe</span><span class="text-xs opacity-75">Paywall</span>
-        </button>
-        <button onclick="switchTab('m5')" id="btn-m5" class="tab-btn w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-medium border border-slate-800 hover:bg-slate-800/60 transition flex items-center justify-between">
-          <span>5. AdX & Google AdMob Test Keys</span><span class="text-xs opacity-75">Monetize</span>
-        </button>
-        <button onclick="switchTab('m6')" id="btn-m6" class="tab-btn w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-medium border border-slate-800 hover:bg-slate-800/60 transition flex items-center justify-between">
-          <span>6. Embodied AI (.mcap) & Earn</span><span class="text-xs opacity-75">Robotics</span>
-        </button>
-        <button onclick="switchTab('m7')" id="btn-m7" class="tab-btn w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-medium border border-slate-800 hover:bg-slate-800/60 transition flex items-center justify-between">
-          <span>7. OLAP Warehouse & AI Gateway</span><span class="text-xs opacity-75">42 Tables</span>
-        </button>
+  <div class="flex-1 max-w-[1600px] w-full mx-auto px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <!-- Left Sidebar Navigation -->
+    <aside class="lg:col-span-3 space-y-4">
+      <div class="card p-4">
+        <div class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3 px-2">Danh Mục Quản Trị Khoa Học</div>
+        <nav class="space-y-1.5" id="sidebarNav">
+          <button onclick="switchTab('overview')" data-tab="overview" class="nav-btn active w-full text-left px-3.5 py-2.5 rounded-xl border border-transparent text-sm flex items-center justify-between">
+            <span>1. Tổng Quan & 7 Modules</span>
+            <span class="text-xs px-2 py-0.5 rounded bg-blue-100 text-blue-700 font-mono">7 Mod</span>
+          </button>
+          <button onclick="switchTab('attendance')" data-tab="attendance" class="nav-btn w-full text-left px-3.5 py-2.5 rounded-xl border border-transparent text-sm flex items-center justify-between text-slate-700 hover:bg-slate-50">
+            <span>2. Chấm Công & Ca Trực (Attendance)</span>
+            <span class="text-xs px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 font-mono">Haversine</span>
+          </button>
+          <button onclick="switchTab('teamspace')" data-tab="teamspace" class="nav-btn w-full text-left px-3.5 py-2.5 rounded-xl border border-transparent text-sm flex items-center justify-between text-slate-700 hover:bg-slate-50">
+            <span>3. Teamspace, Dự Án & Checklist</span>
+            <span class="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-mono">B2B SaaS</span>
+          </button>
+          <button onclick="switchTab('watermarks')" data-tab="watermarks" class="nav-btn w-full text-left px-3.5 py-2.5 rounded-xl border border-transparent text-sm flex items-center justify-between text-slate-700 hover:bg-slate-50">
+            <span>4. Watermark Studio & Edge AI</span>
+            <span class="text-xs px-2 py-0.5 rounded bg-amber-100 text-amber-700 font-mono">PGC/UGC</span>
+          </button>
+          <button onclick="switchTab('verify')" data-tab="verify" class="nav-btn w-full text-left px-3.5 py-2.5 rounded-xl border border-transparent text-sm flex items-center justify-between text-slate-700 hover:bg-slate-50">
+            <span>5. Xác Thực Ảnh Chống Giả (Aegis)</span>
+            <span class="text-xs px-2 py-0.5 rounded bg-purple-100 text-purple-700 font-mono">HMAC</span>
+          </button>
+          <button onclick="switchTab('explorer')" data-tab="explorer" class="nav-btn w-full text-left px-3.5 py-2.5 rounded-xl border border-transparent text-sm flex items-center justify-between text-slate-700 hover:bg-slate-50">
+            <span>6. Tra Cứu & Test 177 API Endpoints</span>
+            <span class="text-xs px-2 py-0.5 rounded bg-blue-100 text-blue-700 font-mono">177</span>
+          </button>
+        </nav>
       </div>
 
-      <!-- Live System Telemetry Card -->
-      <div class="glass rounded-2xl p-4 space-y-3">
+      <!-- Quick Token Box for API Testing -->
+      <div class="card p-4 space-y-3">
         <div class="flex items-center justify-between">
-          <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Atomic NTP & Gateway</span>
-          <span id="live-clock" class="text-xs font-mono text-cyan-400">Syncing...</span>
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Phiên Đăng Nhập Quản Trị</span>
+          <span id="authStatusBadge" class="px-2 py-0.5 text-[11px] rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium">Đã Sẵn Sàng</span>
         </div>
-        <div class="grid grid-cols-2 gap-2 text-center">
-          <div class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800">
-            <div class="text-xl font-bold text-white" id="stat-endpoints">177</div>
-            <div class="text-[11px] text-slate-400">Active API Routes</div>
-          </div>
-          <div class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800">
-            <div class="text-xl font-bold text-emerald-400" id="stat-tables">42 + 6</div>
-            <div class="text-[11px] text-slate-400">SQL + OLAP Tables</div>
-          </div>
-        </div>
-        <div class="text-[11px] text-slate-400 space-y-1">
-          <div>• Package: <code class="text-cyan-300">com.nextai.camera</code></div>
-          <div>• Database: <code class="text-cyan-300">nextai_camera_db</code></div>
-          <div>• Brand Sanitization: <span class="text-emerald-400 font-semibold">100% Clean</span></div>
-        </div>
+        <p class="text-xs text-slate-500">Tự động lấy JWT Token (`super_admin`) để gọi trực tiếp các API chấm công, tạo Geofence, cấu hình ca làm việc.</p>
+        <button onclick="acquireAdminToken()" class="w-full py-2 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition">
+          Làm Mới Token Quản Trị (JWT)
+        </button>
       </div>
     </aside>
 
-    <!-- Main Interactive Workspace -->
+    <!-- Main Content Area -->
     <main class="lg:col-span-9 space-y-6">
-      <!-- Module 1: Watermark Studio CMS -->
-      <section id="tab-m1" class="tab-pane space-y-4">
-        <div class="glass rounded-2xl p-6">
-          <div class="flex flex-wrap items-center justify-between gap-4 mb-4">
-            <div>
-              <h2 class="text-xl font-bold text-white">Module 1 — Watermark Studio CMS (PGC & UGC Store)</h2>
-              <p class="text-sm text-slate-400">Manage dynamic JSON watermark templates (`new_watermarks_table`, `cloud_water_mark_table`) & On-Device Edge AI CVModel bindings.</p>
-            </div>
-            <button onclick="callApi('/nextai/v1/config/watermarks', {categoryIds:['cat_time_gps','cat_construction']})" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition">🔄 Fetch Live Watermarks API</button>
-          </div>
-          <div id="wm-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+      <!-- KPI Row -->
+      <section class="grid grid-cols-2 md:grid-cols-6 gap-3.5">
+        <div class="card p-4">
+          <div class="text-xs text-slate-500 font-medium">Tổng API Endpoints</div>
+          <div class="text-2xl font-extrabold text-blue-600 mt-1">177</div>
+          <div class="text-[11px] text-slate-400 mt-0.5">5 Retrofit Interfaces</div>
+        </div>
+        <div class="card p-4">
+          <div class="text-xs text-slate-500 font-medium">Database Tables</div>
+          <div class="text-2xl font-extrabold text-emerald-600 mt-1">42 + 6</div>
+          <div class="text-[11px] text-slate-400 mt-0.5">Relational + OLAP</div>
+        </div>
+        <div class="card p-4">
+          <div class="text-xs text-slate-500 font-medium">Bản Ghi Chấm Công</div>
+          <div class="text-2xl font-extrabold text-slate-900 mt-1" id="kpiAttendanceCount">3</div>
+          <div class="text-[11px] text-emerald-600 font-medium mt-0.5">99.2% Đúng Geofence</div>
+        </div>
+        <div class="card p-4">
+          <div class="text-xs text-slate-500 font-medium">Vùng Geofence</div>
+          <div class="text-2xl font-extrabold text-amber-600 mt-1" id="kpiGeofenceCount">2</div>
+          <div class="text-[11px] text-slate-400 mt-0.5">Haversine R ≤ 500m</div>
+        </div>
+        <div class="card p-4">
+          <div class="text-xs text-slate-500 font-medium">Ảnh Đã Xác Thực</div>
+          <div class="text-2xl font-extrabold text-purple-600 mt-1" id="kpiPhotoCodeCount">3</div>
+          <div class="text-[11px] text-slate-400 mt-0.5">HMAC-SHA256 Locked</div>
+        </div>
+        <div class="card p-4">
+          <div class="text-xs text-slate-500 font-medium">Checklist Hiện Trường</div>
+          <div class="text-2xl font-extrabold text-cyan-600 mt-1" id="kpiChecklistCount">2</div>
+          <div class="text-[11px] text-slate-400 mt-0.5">QA/QC & HSE Safety</div>
         </div>
       </section>
 
-      <!-- Module 2: Teamspace B2B & Geofence PostGIS -->
-      <section id="tab-m2" class="tab-pane hidden space-y-4">
-        <div class="glass rounded-2xl p-6 space-y-4">
-          <div class="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h2 class="text-xl font-bold text-white">Module 2 — B2B Teamspace & PostGIS Haversine Geofence Engine</h2>
-              <p class="text-sm text-slate-400">Manage enterprise tenants (`team_space_entry`), construction sites (`project_item_table`), and live GPS geofence radius verification.</p>
-            </div>
-            <button onclick="callApi('/nextai/v1/app/workgroup/home', {teamId:'team_vn_001'})" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition">🏢 Load Teamspace Home</button>
-          </div>
-          <div id="team-list" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
-
-          <!-- Interactive Geofence Check Simulator -->
-          <div class="p-4 rounded-xl bg-slate-900/90 border border-slate-800 space-y-3">
-            <h3 class="text-sm font-bold text-cyan-400">📍 Live Haversine Geofence Attendance Check (`POST /nextai/v1/app/group/timeclock/geofence/check`)</h3>
-            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+      <!-- TAB 1: OVERVIEW & 7 CMS MODULES -->
+      <section id="tab-overview" class="space-y-6">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <!-- Module 1 -->
+          <div class="card p-5">
+            <div class="flex items-center justify-between mb-3">
               <div>
-                <label class="block text-slate-400 mb-1">Employee Latitude</label>
-                <input id="geo-lat" type="number" step="0.0001" value="10.7816" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white" />
+                <span class="text-xs font-bold uppercase tracking-wider text-blue-600">Module 1</span>
+                <h2 class="text-base font-bold text-slate-900">Watermark Studio & Dynamic Template Builder</h2>
               </div>
+              <span class="px-2.5 py-1 text-xs rounded-md bg-blue-50 text-blue-700 border border-blue-200 mono">/nextai/v1/config/watermarks</span>
+            </div>
+            <p class="text-xs text-slate-600 mb-3">Quản lý mẫu dấu thời gian PGC/UGC (`base_id: 10, 20, 52, 57, 90`), gắn mô hình AI đếm thép/biển số (`cvModelId`) và đồng bộ xuống ứng dụng Android.</p>
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs space-y-1.5" id="overviewWatermarkList"></div>
+          </div>
+
+          <!-- Module 2 -->
+          <div class="card p-5">
+            <div class="flex items-center justify-between mb-3">
               <div>
-                <label class="block text-slate-400 mb-1">Employee Longitude</label>
-                <input id="geo-lng" type="number" step="0.0001" value="106.7073" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white" />
+                <span class="text-xs font-bold uppercase tracking-wider text-emerald-600">Module 2</span>
+                <h2 class="text-base font-bold text-slate-900">Teamspace B2B SaaS, Attendance & Geofence</h2>
               </div>
+              <span class="px-2.5 py-1 text-xs rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 mono">/nextai/v1/app/attendance/punch</span>
+            </div>
+            <p class="text-xs text-slate-600 mb-3">Quản lý đội nhóm, dự án công trường, vùng chấm công GPS Haversine, quy tắc ca làm việc và xuất báo cáo Excel/PDF/KMZ.</p>
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs space-y-1.5" id="overviewTeamList"></div>
+          </div>
+
+          <!-- Module 3 -->
+          <div class="card p-5">
+            <div class="flex items-center justify-between mb-3">
               <div>
-                <label class="block text-slate-400 mb-1">Geofence Center (Ba Son)</label>
-                <input disabled value="10.78152, 106.70724 (R=150m)" class="w-full px-3 py-2 rounded-lg bg-slate-950/50 border border-slate-800 text-slate-400" />
+                <span class="text-xs font-bold uppercase tracking-wider text-amber-600">Module 3</span>
+                <h2 class="text-base font-bold text-slate-900">Embodied AI ("Earn") Robotics .mcap QA Center</h2>
               </div>
-              <div class="flex items-end">
-                <button onclick="testGeofence()" class="w-full px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition">Verify Geofence Radius</button>
+              <span class="px-2.5 py-1 text-xs rounded-md bg-amber-50 text-amber-700 border border-amber-200 mono">/nextai/v1/app/reward/video/submit</span>
+            </div>
+            <p class="text-xs text-slate-600 mb-3">Kiểm duyệt tự động container ROS2 `.mcap` (HEVC 1080p + 21 khớp tay MediaPipe + 4 cảm biến IMU) và đối soát ví thưởng.</p>
+            <div class="grid grid-cols-3 gap-2 text-center bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs">
+              <div><div class="text-slate-400">Container</div><div class="font-bold text-slate-800 mt-0.5">ROS2 .mcap</div></div>
+              <div><div class="text-slate-400">Hand Landmarks</div><div class="font-bold text-emerald-600 mt-0.5">21 Keypoints ≥80%</div></div>
+              <div><div class="text-slate-400">IMU Sensors</div><div class="font-bold text-blue-600 mt-0.5">4-Stream 100Hz</div></div>
+            </div>
+          </div>
+
+          <!-- Module 4 -->
+          <div class="card p-5">
+            <div class="flex items-center justify-between mb-3">
+              <div>
+                <span class="text-xs font-bold uppercase tracking-wider text-purple-600">Module 4</span>
+                <h2 class="text-base font-bold text-slate-900">Truth Verification & Anti-Fake Security Audit</h2>
+              </div>
+              <span class="px-2.5 py-1 text-xs rounded-md bg-purple-50 text-purple-700 border border-purple-200 mono">/nextai/v1/photo/code/get</span>
+            </div>
+            <p class="text-xs text-slate-600 mb-3">Đối chiếu chữ ký HMAC-SHA256, kiểm tra độ lệch giờ nguyên tử NTP (`|Δt| < 300s`), phát hiện Mock GPS và JpegPacker Steganography.</p>
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs space-y-1.5" id="overviewPhotoCodes"></div>
+          </div>
+
+          <!-- Module 5 -->
+          <div class="card p-5">
+            <div class="flex items-center justify-between mb-3">
+              <div>
+                <span class="text-xs font-bold uppercase tracking-wider text-pink-600">Module 5</span>
+                <h2 class="text-base font-bold text-slate-900">Monetization, Play Billing v9.1.0 & AdMob Config</h2>
+              </div>
+              <span class="px-2.5 py-1 text-xs rounded-md bg-pink-50 text-pink-700 border border-pink-200 mono">/nextai/v1/goods/query</span>
+            </div>
+            <p class="text-xs text-slate-600 mb-3">Quản lý gói thuê bao Google Play Billing (`nextai_plus_annual_001`, `nextai_teamspace_biz_pro`), chống replay biên lai và cấu hình AdX.</p>
+            <div class="grid grid-cols-3 gap-2 text-xs bg-slate-50 border border-slate-200 rounded-xl p-3">
+              <div><div class="text-slate-400">Plus Annual</div><div class="font-bold text-slate-900">$29.99 / năm</div></div>
+              <div><div class="text-slate-400">Plus Monthly</div><div class="font-bold text-slate-900">$4.99 / tháng</div></div>
+              <div><div class="text-slate-400">Teamspace Pro</div><div class="font-bold text-blue-600">$9.99 / seat</div></div>
+            </div>
+          </div>
+
+          <!-- Module 6 & Module 7 -->
+          <div class="card p-5">
+            <div class="flex items-center justify-between mb-3">
+              <div>
+                <span class="text-xs font-bold uppercase tracking-wider text-cyan-600">Module 6 & Module 7</span>
+                <h2 class="text-base font-bold text-slate-900">Edge/Cloud AI Models, Maps & OLAP Data Warehouse</h2>
+              </div>
+              <span class="px-2.5 py-1 text-xs rounded-md bg-cyan-50 text-cyan-700 border border-cyan-200 mono">/api/olap/summary</span>
+            </div>
+            <p class="text-xs text-slate-600 mb-3">Quản lý model NCNN trên thiết bị (đếm cốt thép, nhận diện biển số, đếm người chấm công), AI tách nền logo và kho OLAP 6 bảng.</p>
+            <div class="grid grid-cols-2 gap-2 text-xs bg-slate-50 border border-slate-200 rounded-xl p-3">
+              <div><span class="font-semibold text-slate-800">Edge NCNN Models:</span> VLPR (#1), FaceCounter (#2), SteelRebar (#4), Hand21 (#9)</div>
+              <div><span class="font-semibold text-slate-800">Cloud Integrators:</span> OneDrive, Google Drive, SAP/FastWork ERP Webhook</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: ATTENDANCE & SHIFT MANAGEMENT (CHẤM CÔNG & GEOFENCE) -->
+      <section id="tab-attendance" class="hidden space-y-6">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <!-- Shift Rule & Geofence Simulator -->
+          <div class="lg:col-span-5 space-y-5">
+            <div class="card p-5 space-y-4">
+              <div class="flex items-center justify-between">
+                <div>
+                  <span class="text-xs font-bold uppercase text-emerald-600">Thiết Lập Ca Trực & Quy Tắc Chấm Công</span>
+                  <h3 class="text-base font-bold text-slate-900">Cấu Hình Ca Làm Việc (`app/attendance/rule/update`)</h3>
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-3 text-xs">
+                <label class="block">
+                  <span class="text-slate-600 font-medium">Tên Ca Trực</span>
+                  <input id="ruleShiftName" value="Ca Hành Chính Kỹ Sư Công Trường" class="mt-1 w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-900" />
+                </label>
+                <label class="block">
+                  <span class="text-slate-600 font-medium">Mã Đội (Team ID)</span>
+                  <input id="ruleTeamId" value="team_vn_001" class="mt-1 w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-900 mono" />
+                </label>
+                <label class="block">
+                  <span class="text-slate-600 font-medium">Giờ Vào Ca (`shiftStart`)</span>
+                  <input id="ruleShiftStart" value="08:00" class="mt-1 w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-900 mono" />
+                </label>
+                <label class="block">
+                  <span class="text-slate-600 font-medium">Giờ Tan Ca (`shiftEnd`)</span>
+                  <input id="ruleShiftEnd" value="17:30" class="mt-1 w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-900 mono" />
+                </label>
+              </div>
+              <button onclick="updateAttendanceRule()" class="w-full py-2.5 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition">
+                Lưu Quy Tắc Ca Làm Việc Lên Backend
+              </button>
+            </div>
+
+            <!-- Live Punch / Geofence Haversine Test -->
+            <div class="card p-5 space-y-4">
+              <div>
+                <span class="text-xs font-bold uppercase text-blue-600">Mô Phỏng Chấm Công GPS Haversine</span>
+                <h3 class="text-base font-bold text-slate-900">Bấm Giờ Vào/Ra Ca (`app/attendance/punch`)</h3>
+              </div>
+              <div class="grid grid-cols-2 gap-3 text-xs">
+                <label class="block">
+                  <span class="text-slate-600 font-medium">Họ Tên Nhân Sự</span>
+                  <input id="punchEmpName" value="Kỹ Sư Nguyễn Văn An" class="mt-1 w-full px-3 py-2 rounded-lg border border-slate-300 bg-white" />
+                </label>
+                <label class="block">
+                  <span class="text-slate-600 font-medium">Loại Chấm Công</span>
+                  <select id="punchType" class="mt-1 w-full px-3 py-2 rounded-lg border border-slate-300 bg-white">
+                    <option value="CLOCK_IN">CLOCK_IN (Vào ca)</option>
+                    <option value="CLOCK_OUT">CLOCK_OUT (Tan ca)</option>
+                  </select>
+                </label>
+                <label class="block">
+                  <span class="text-slate-600 font-medium">Vĩ Độ GPS (`lat`)</span>
+                  <input id="punchLat" value="10.78155" class="mt-1 w-full px-3 py-2 rounded-lg border border-slate-300 bg-white mono" />
+                </label>
+                <label class="block">
+                  <span class="text-slate-600 font-medium">Kinh Độ GPS (`lng`)</span>
+                  <input id="punchLng" value="106.70728" class="mt-1 w-full px-3 py-2 rounded-lg border border-slate-300 bg-white mono" />
+                </label>
+              </div>
+              <div class="flex gap-2">
+                <button onclick="submitAttendancePunch(false)" class="flex-1 py-2.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
+                  Chấm Công Trong Vùng (Hợp Lệ)
+                </button>
+                <button onclick="submitAttendancePunch(true)" class="py-2.5 px-3 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-semibold transition">
+                  Test Ngoài Vùng (Cách 2km)
+                </button>
+              </div>
+              <pre id="punchResultBox" class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-[11px] mono text-slate-700 overflow-x-auto max-h-40">Chưa có thao tác bấm giờ mới...</pre>
+            </div>
+          </div>
+
+          <!-- Daily Attendance Board & Geofence List -->
+          <div class="lg:col-span-7 space-y-5">
+            <div class="card p-5">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div>
+                  <span class="text-xs font-bold uppercase text-slate-400">Bảng Chấm Công Thời Gian Thực</span>
+                  <h3 class="text-base font-bold text-slate-900">Nhật Ký Chấm Công & Đối Chiếu Geofence (`app/attendance/records/daily`)</h3>
+                </div>
+                <button onclick="exportAttendanceReport()" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold border border-slate-300 transition">
+                  Xuất Excel Bảng Công (`app/attendance/export`)
+                </button>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr class="border-b border-slate-200 text-slate-500 bg-slate-50">
+                      <th class="py-2.5 px-3 font-semibold">Nhân Sự</th>
+                      <th class="py-2.5 px-3 font-semibold">Loại / Giờ</th>
+                      <th class="py-2.5 px-3 font-semibold">Trạm Geofence</th>
+                      <th class="py-2.5 px-3 font-semibold">Khoảng Cách</th>
+                      <th class="py-2.5 px-3 font-semibold">Mã Ảnh Aegis</th>
+                      <th class="py-2.5 px-3 font-semibold">Trạng Thái</th>
+                    </tr>
+                  </thead>
+                  <tbody id="attendanceTableBody" class="divide-y divide-slate-200"></tbody>
+                </table>
               </div>
             </div>
+
+            <!-- Active Geofence Zones -->
+            <div class="card p-5">
+              <div class="flex items-center justify-between mb-3">
+                <div>
+                  <span class="text-xs font-bold uppercase text-slate-400">Bán Kính Công Trường</span>
+                  <h3 class="text-base font-bold text-slate-900">Danh Sách Trạm Geofence (`app/group/timeclock/geofence/list`)</h3>
+                </div>
+              </div>
+              <div id="geofenceListContainer" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+            </div>
           </div>
         </div>
       </section>
 
-      <!-- Module 3: Anti-Fake & Truth Verification Center -->
-      <section id="tab-m3" class="tab-pane hidden space-y-4">
-        <div class="glass rounded-2xl p-6 space-y-4">
-          <div class="flex flex-wrap items-center justify-between gap-4">
+      <!-- TAB 3: TEAMSPACE, PROJECTS & CHECKLISTS -->
+      <section id="tab-teamspace" class="hidden space-y-6">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div class="card p-5">
+            <h3 class="text-base font-bold text-slate-900 mb-1">Dự Án & Công Trường (`app/group/project/list`)</h3>
+            <p class="text-xs text-slate-500 mb-4">Quản lý tọa độ công trường, tiến độ ảnh chụp và nhân sự phụ trách.</p>
+            <div id="projectListContainer" class="space-y-3"></div>
+          </div>
+          <div class="card p-5">
+            <h3 class="text-base font-bold text-slate-900 mb-1">Checklist Nghiệm Thu Hiện Trường (`app/checklist/list`)</h3>
+            <p class="text-xs text-slate-500 mb-4">Quy trình kiểm tra an toàn lao động (HSE) và nghiệm thu kết cấu.</p>
+            <div id="checklistContainer" class="space-y-3"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: WATERMARK STUDIO -->
+      <section id="tab-watermarks" class="hidden space-y-6">
+        <div class="card p-5">
+          <h3 class="text-base font-bold text-slate-900 mb-1">Kho Mẫu Watermark Chuẩn Công Nghiệp (`config/watermarks`)</h3>
+          <p class="text-xs text-slate-500 mb-4">Các mẫu Watermark đóng dấu thời gian nguyên tử NTP, tọa độ GPS, đếm cốt thép NCNN và chấm công.</p>
+          <div id="watermarkGridContainer" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
+        </div>
+      </section>
+
+      <!-- TAB 5: VERIFY AUTH -->
+      <section id="tab-verify" class="hidden space-y-6">
+        <div class="card p-5">
+          <div class="flex items-center justify-between mb-4">
             <div>
-              <h2 class="text-xl font-bold text-white">Module 3 — Anti-Fake Cryptographic & Aegis Truth Center</h2>
-              <p class="text-sm text-slate-400">Audit `photo_code_entity`, `anti_code_entry`, `JpegPacker` steganography tail, and HMAC-SHA256 deterministic signatures.</p>
+              <h3 class="text-base font-bold text-slate-900">Sổ Cái Chữ Ký Ảnh Chống Giả (`truthful/query/batch/detail`)</h3>
+              <p class="text-xs text-slate-500">Xác minh tính toàn vẹn của ảnh chụp từ ứng dụng Android `com.photo.gps.timenow`.</p>
             </div>
-            <div class="flex gap-2">
-              <button onclick="callApi('/nextai/v1/antiFakeCode/generate', {count: 5, deviceId: 'NX-DEV-9001'})" class="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold transition">🔐 Generate Batch Anti-Fake Codes</button>
-              <button onclick="callApi('/nextai/v1/truthful/Query/batch/detail', {codes:['NX9X-84K2-V71Q'], ocrText:'2026-10-22 08:15:12 2 Ton Duc Thang'})" class="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold transition">🔎 Audit Photo NX9X-84K2-V71Q</button>
-            </div>
+            <a href="/truth" class="px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Mở Trang Giám Định Chuyên Sâu ↗</a>
           </div>
-          <div id="photo-verify-cards" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
+          <div id="verifyListContainer" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
         </div>
       </section>
 
-      <!-- Module 4: Billing, Subscriptions & Coupons -->
-      <section id="tab-m4" class="tab-pane hidden space-y-4">
-        <div class="glass rounded-2xl p-6 space-y-4">
-          <div class="flex flex-wrap items-center justify-between gap-4">
+      <!-- TAB 6: 177 API ENDPOINT EXPLORER & LIVE TESTER -->
+      <section id="tab-explorer" class="hidden space-y-6">
+        <div class="card p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 class="text-xl font-bold text-white">Module 4 — Billing, NextAI Plus VIP & Teamspace Subscriptions</h2>
-              <p class="text-sm text-slate-400">Dynamic SKU configuration (`goods/query`), Google Play Billing receipt verification (`order/google/receipts`) & Stripe Web Checkout.</p>
+              <h3 class="text-base font-bold text-slate-900">Danh Bạ Đầy Đủ 177 API Endpoints & Trình Test Trực Tiếp</h3>
+              <p class="text-xs text-slate-500">Tất cả 177 endpoint từ `TodayApiServiceKt`, `ClusterApiService`, `EarnApiService`, `DualModeApiService`, `OSSAndS3TokenApi`.</p>
             </div>
-            <div class="flex gap-2">
-              <button onclick="callApi('/nextai/v1/goods/query', {platform:'google_play'})" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold transition">💳 Query Paywall SKUs</button>
-              <button onclick="callApi('/nextai/v1/order/google/receipts', {orderNo:'ORD-NX-202610', purchaseToken:'gp_tok_test_998877', productId:'nextai_plus_annual_001'})" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition">✅ Simulate Play Receipt Verify</button>
-            </div>
-          </div>
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div class="p-4 rounded-xl bg-slate-900/90 border border-slate-800">
-              <div class="text-xs text-amber-400 font-bold uppercase">Individual VIP</div>
-              <div class="text-lg font-bold text-white mt-1">NextAI Plus Annual</div>
-              <div class="text-2xl font-black text-emerald-400 mt-2">$29.99 <span class="text-xs font-normal text-slate-400">/ year</span></div>
-              <ul class="text-xs text-slate-300 mt-3 space-y-1">
-                <li>• JpegPacker Reversible Watermark Removal</li>
-                <li>• Unlimited Cloud AI Logo Cutout</li>
-                <li>• Excel Apache POI & Google Earth KMZ Export</li>
-              </ul>
-            </div>
-            <div class="p-4 rounded-xl bg-slate-900/90 border border-slate-800">
-              <div class="text-xs text-cyan-400 font-bold uppercase">B2B SaaS Tier</div>
-              <div class="text-lg font-bold text-white mt-1">Teamspace Business Pro</div>
-              <div class="text-2xl font-black text-cyan-400 mt-2">$9.99 <span class="text-xs font-normal text-slate-400">/ seat / mo</span></div>
-              <ul class="text-xs text-slate-300 mt-3 space-y-1">
-                <li>• 100 GB AWS S3 Encrypted Storage</li>
-                <li>• PostGIS Geofence Attendance & QR Patrol</li>
-                <li>• OneDrive / Google Drive Auto-Sync</li>
-              </ul>
-            </div>
-            <div class="p-4 rounded-xl bg-slate-900/90 border border-slate-800">
-              <div class="text-xs text-purple-400 font-bold uppercase">Retention Funnel</div>
-              <div class="text-lg font-bold text-white mt-1">Paywall Exit Survey</div>
-              <div class="text-2xl font-black text-purple-400 mt-2">18.4% <span class="text-xs font-normal text-slate-400">win-back rate</span></div>
-              <p class="text-xs text-slate-400 mt-3">Captures user feedback via <code>user/Retention/feekback</code> & triggers 24h Rewarded Ad Free Pass.</p>
+            <div class="flex items-center gap-2">
+              <input id="apiSearchInput" oninput="renderEndpointCatalog()" placeholder="Tìm đường dẫn API (vd: attendance, checklist, watermark)..." class="px-3.5 py-2 rounded-lg border border-slate-300 text-xs w-72 bg-white" />
+              <select id="apiServiceFilter" onchange="renderEndpointCatalog()" class="px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white">
+                <option value="ALL">Tất cả Services (177)</option>
+                <option value="TodayApiServiceKt">TodayApiServiceKt (68)</option>
+                <option value="ClusterApiService">ClusterApiService (91)</option>
+                <option value="EarnApiService">EarnApiService (9)</option>
+                <option value="DualModeApiService">DualModeApiService (7)</option>
+                <option value="OSSAndS3TokenApi">OSSAndS3TokenApi (2)</option>
+              </select>
             </div>
           </div>
-        </div>
-      </section>
 
-      <!-- Module 5: AdX & Official Google AdMob Test Keys -->
-      <section id="tab-m5" class="tab-pane hidden space-y-4">
-        <div class="glass rounded-2xl p-6 space-y-4">
-          <div class="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h2 class="text-xl font-bold text-white">Module 5 — First-Party AdX & Google AdMob Official Test Key Console</h2>
-              <p class="text-sm text-slate-400">All production/legacy ad keys replaced 100% with official Google AdMob Test IDs (`Task.txt #4`).</p>
-            </div>
-            <button onclick="callApi('/nextai/v1/app/adx/global_fetch_exposure_config', {country:'US', vipStatus:0})" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition">📡 Fetch AdX Exposure Config</button>
-          </div>
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs font-mono">
-            <div class="p-3.5 rounded-xl bg-slate-900 border border-slate-800 flex justify-between items-center">
-              <span class="text-slate-400">AdMob App ID:</span>
-              <span class="text-emerald-400 font-bold">ca-app-pub-3940256099942544~3347511713</span>
-            </div>
-            <div class="p-3.5 rounded-xl bg-slate-900 border border-slate-800 flex justify-between items-center">
-              <span class="text-slate-400">Banner Ad Unit:</span>
-              <span class="text-cyan-400 font-bold">ca-app-pub-3940256099942544/6300978111</span>
-            </div>
-            <div class="p-3.5 rounded-xl bg-slate-900 border border-slate-800 flex justify-between items-center">
-              <span class="text-slate-400">Interstitial Ad Unit:</span>
-              <span class="text-cyan-400 font-bold">ca-app-pub-3940256099942544/1033173712</span>
-            </div>
-            <div class="p-3.5 rounded-xl bg-slate-900 border border-slate-800 flex justify-between items-center">
-              <span class="text-slate-400">Rewarded Ad Unit (VIP Free Pass):</span>
-              <span class="text-cyan-400 font-bold">ca-app-pub-3940256099942544/5224354917</span>
-            </div>
-            <div class="p-3.5 rounded-xl bg-slate-900 border border-slate-800 flex justify-between items-center">
-              <span class="text-slate-400">Native Advanced Ad Unit:</span>
-              <span class="text-cyan-400 font-bold">ca-app-pub-3940256099942544/2247696110</span>
-            </div>
-            <div class="p-3.5 rounded-xl bg-slate-900 border border-slate-800 flex justify-between items-center">
-              <span class="text-slate-400">App Open Ad Unit:</span>
-              <span class="text-cyan-400 font-bold">ca-app-pub-3940256099942544/9257395921</span>
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div class="lg:col-span-7 max-h-[520px] overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-200" id="endpointCatalogList"></div>
+            <div class="lg:col-span-5 bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold uppercase text-slate-500">Live API Tester</span>
+                <span id="testerMethodBadge" class="px-2 py-0.5 text-xs font-bold rounded bg-blue-100 text-blue-700 mono">POST</span>
+              </div>
+              <input id="testerPath" value="app/attendance/records/daily" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs mono" />
+              <textarea id="testerBody" rows="5" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs mono">{"teamId":"team_vn_001","date":"2026-11-06"}</textarea>
+              <button onclick="executeLiveApiTest()" class="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition">
+                Gửi Request Tới `/nextai/v1/...`
+              </button>
+              <pre id="testerResponse" class="bg-white border border-slate-200 rounded-lg p-3 text-[11px] mono text-slate-800 max-h-64 overflow-auto">Chọn một API bên trái hoặc nhấn "Gửi Request" để xem JSON phản hồi...</pre>
             </div>
           </div>
         </div>
-      </section>
-
-      <!-- Module 6: Embodied AI (.mcap) & Earn -->
-      <section id="tab-m6" class="tab-pane hidden space-y-4">
-        <div class="glass rounded-2xl p-6 space-y-4">
-          <div class="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h2 class="text-xl font-bold text-white">Module 6 — Embodied AI Robotics (`.mcap`) & Earn Payout Console</h2>
-              <p class="text-sm text-slate-400">Validates ROS2 `.mcap` containers (HEVC 1080p30 + MediaPipe 21 Hand Landmarks + 4 IMU sensors + 48kHz Audio) & Pix/SPEI payouts.</p>
-            </div>
-            <div class="flex gap-2">
-              <button onclick="callApi('/nextai/v1/app/reward/video/task/list', {country:'BR'})" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition">🤖 List Robotics Tasks</button>
-              <button onclick="callApi('/nextai/v1/app/reward/video/submit', {taskId:402, mcapS3Url:'s3://nextai-oversea/mcap/task_402_sample.mcap', durationMs:45000, handRatio:0.94, imuStats:{accelHz:200,gyroHz:200,gravityHz:100,rotVecHz:100}, deviceModel:'SM-A505F'})" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition">📤 Simulate .MCAP Submission</button>
-            </div>
-          </div>
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-            <div class="p-4 rounded-xl bg-slate-900 border border-slate-800">
-              <div class="text-slate-400">Active Robotics Campaign #402</div>
-              <div class="text-base font-bold text-white mt-1">Egocentric Hand Tool Assembly</div>
-              <div class="mt-2 text-emerald-400 font-semibold">Reward: 1,500 Fen (R$ 15.00 BRL / $3.00 USD)</div>
-              <div class="mt-2 text-slate-400">Min Hand Landmark Ratio: <span class="text-white font-semibold">85% (21 keypoints)</span></div>
-            </div>
-            <div class="p-4 rounded-xl bg-slate-900 border border-slate-800">
-              <div class="text-slate-400">Multimodal Sensor Streams</div>
-              <div class="text-base font-bold text-cyan-400 mt-1">ROS2 Foxglove .MCAP Spec</div>
-              <ul class="mt-2 space-y-1 text-slate-300">
-                <li>• <code>/camera/hevc_1080p30</code></li>
-                <li>• <code>/mediapipe/hand_landmarks_21</code></li>
-                <li>• <code>/imu/accel_gyro_gravity_rotvec</code></li>
-              </ul>
-            </div>
-            <div class="p-4 rounded-xl bg-slate-900 border border-slate-800">
-              <div class="text-slate-400">Instant Payout Rails</div>
-              <div class="text-base font-bold text-amber-400 mt-1">Brazil Pix & Mexico SPEI</div>
-              <p class="mt-2 text-slate-300">Supports CPF/CNPJ Pix keys (`BRL`), CLABE (`MXN`), or instant conversion to NextAI Plus VIP days.</p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- Module 7: OLAP Analytics & AI Gateway -->
-      <section id="tab-m7" class="tab-pane hidden space-y-4">
-        <div class="glass rounded-2xl p-6 space-y-4">
-          <div class="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h2 class="text-xl font-bold text-white">Module 7 — OLAP Analytics Warehouse, 42 SQL Tables & Cloud AI Proxy</h2>
-              <p class="text-sm text-slate-400">Real-time ClickHouse/StarRocks OLAP telemetry alongside Cloud LLM (`ai/generatePrompt`), Vision (`overseas/understand/photo`) & Logo Cutout (`logo/cutout`).</p>
-            </div>
-            <div class="flex gap-2">
-              <button onclick="callApi('/nextai/v1/ai/generatePrompt', {industry:'Construction', context:'Concrete pouring inspection at B2 floor'})" class="px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold transition">✨ Test LLM Prompt</button>
-              <button onclick="callApi('/nextai/v1/logo/cutout', {imageUrl:'https://static.nextai.global/logos/sample_corp.png'})" class="px-3 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold transition">✂️ Test AI Logo Cutout</button>
-              <button onclick="callApi('/api/olap/summary', null, 'GET')" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition">📊 Query OLAP Warehouse</button>
-            </div>
-          </div>
-          <div id="olap-summary-box" class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs"></div>
-        </div>
-      </section>
-
-      <!-- Live API Inspector Console -->
-      <section class="glass rounded-2xl p-5 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
-            <h3 class="text-sm font-bold text-white">Live API Request / BaseResponse&lt;T&gt; Inspector</h3>
-          </div>
-          <span id="api-last-url" class="text-xs font-mono text-cyan-400">POST /nextai/v1/realtime</span>
-        </div>
-        <pre id="api-output" class="p-4 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-emerald-300 overflow-x-auto max-h-80">Loading live telemetry from NextAI Backend Gateway...</pre>
       </section>
     </main>
   </div>
 
   <script>
-    function switchTab(id) {
-      document.querySelectorAll('.tab-pane').forEach(el => el.classList.add('hidden'));
-      document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
-      document.getElementById('tab-' + id).classList.remove('hidden');
-      document.getElementById('btn-' + id).classList.add('active');
-    }
+    let jwtToken = '';
+    let dashboardState = null;
+    let catalogEndpoints = [];
 
-    async function callApi(url, body = {}, method = 'POST') {
-      document.getElementById('api-last-url').textContent = method + ' ' + url;
-      const opts = { method, headers: { 'Content-Type': 'application/json' } };
-      if (method !== 'GET' && body !== null) opts.body = JSON.stringify(body);
-      const res = await fetch(url, opts);
-      const data = await res.json();
-      document.getElementById('api-output').textContent = JSON.stringify(data, null, 2);
-      return data;
-    }
-
-    async function testGeofence() {
-      const lat = parseFloat(document.getElementById('geo-lat').value);
-      const lng = parseFloat(document.getElementById('geo-lng').value);
-      await callApi('/nextai/v1/app/group/timeclock/geofence/check', {
-        teamId: 'team_vn_001',
-        geofenceId: 'geo_bason_01',
-        lat,
-        lng
+    function switchTab(tabId) {
+      ['overview', 'attendance', 'teamspace', 'watermarks', 'verify', 'explorer'].forEach(id => {
+        const el = document.getElementById('tab-' + id);
+        if (el) el.classList.toggle('hidden', id !== tabId);
+      });
+      document.querySelectorAll('#sidebarNav .nav-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('data-tab') === tabId);
       });
     }
 
-    async function initDashboard() {
-      const health = await callApi('/health', null, 'GET');
-      if (health && health.data) {
-        document.getElementById('stat-endpoints').textContent = health.data.totalEndpoints || 177;
-      }
-      const wmRes = await callApi('/nextai/v1/config/watermarks', { categoryIds: ['cat_time_gps'] });
-      const wmList = (wmRes.data && wmRes.data.watermarks) || [];
-      document.getElementById('wm-grid').innerHTML = wmList.map(w => `
-        <div class="p-4 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 text-xs font-mono">base_id: ${w.base_id}</span>
-            <span class="text-xs text-slate-400">v${w.version}</span>
-          </div>
-          <div class="font-bold text-white text-sm">${w.name}</div>
-          <div class="text-xs text-slate-400 font-mono truncate">${w.water_mark_content}</div>
-        </div>
-      `).join('');
-
-      const teamRes = await callApi('/nextai/v1/center/app/group/list', null, 'GET');
-      const teams = (teamRes.data && teamRes.data.groups) || [];
-      document.getElementById('team-list').innerHTML = teams.map(t => `
-        <div class="p-4 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1.5">
-          <div class="text-xs text-cyan-400 font-mono">${t.team_id}</div>
-          <div class="font-bold text-white text-sm">${t.team_name}</div>
-          <div class="text-xs text-slate-400">Members: <b class="text-white">${t.member_count}</b> • Photos: <b class="text-white">${t.photo_count}</b></div>
-        </div>
-      `).join('');
-
-      const truthRes = await callApi('/nextai/v1/truthful/Query/batch', { codes: ['NX9X-84K2-V71Q', 'NX9X-92M4-P18Z', 'NX9X-31L9-K55B'] });
-      const photos = (truthRes.data && truthRes.data.verifiedList) || [];
-      document.getElementById('photo-verify-cards').innerHTML = photos.map(p => `
-        <div class="p-4 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1.5">
-          <div class="flex justify-between items-center">
-            <span class="font-mono text-xs font-bold text-emerald-400">${p.photo_code}</span>
-            <span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px]">AUTHENTIC</span>
-          </div>
-          <div class="text-xs text-white">${p.address}</div>
-          <div class="text-[11px] text-slate-400 font-mono">GPS: ${p.lat}, ${p.lng}</div>
-        </div>
-      `).join('');
-
-      const olapRes = await callApi('/api/olap/summary', null, 'GET');
-      if (olapRes.data) {
-        document.getElementById('olap-summary-box').innerHTML = `
-          <div class="p-4 rounded-xl bg-slate-900 border border-slate-800">
-            <div class="text-slate-400">OLAP Engine</div>
-            <div class="text-base font-bold text-white mt-1">${olapRes.data.warehouse}</div>
-            <div class="text-emerald-400 mt-1">Fact Tables: ${olapRes.data.factTables.length}</div>
-          </div>
-          <div class="p-4 rounded-xl bg-slate-900 border border-slate-800">
-            <div class="text-slate-400">Relational Room/PG</div>
-            <div class="text-base font-bold text-white mt-1">${olapRes.data.relationalDatabase}</div>
-            <div class="text-cyan-400 mt-1">42 Core Tables Loaded</div>
-          </div>
-          <div class="p-4 rounded-xl bg-slate-900 border border-slate-800">
-            <div class="text-slate-400">Cryptographic Verifications</div>
-            <div class="text-base font-bold text-white mt-1">100% NTP + Aegis Valid</div>
-            <div class="text-amber-400 mt-1">0 Mock GPS Breaches</div>
-          </div>
-        `;
+    async function acquireAdminToken() {
+      try {
+        const res = await fetch('/nextai/v1/auth/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: 'usr_nx_8801', secret: 'NextAI#Admin!2026' })
+        });
+        const json = await res.json();
+        if (json.data && json.data.accessToken) {
+          jwtToken = json.data.accessToken;
+          document.cookie = `nextai_cms_session=${jwtToken}; path=/; SameSite=Lax`;
+          const badge = document.getElementById('authStatusBadge');
+          badge.textContent = 'JWT Active (super_admin)';
+          badge.className = 'px-2 py-0.5 text-[11px] rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium';
+        }
+      } catch (e) {
+        console.error(e);
       }
     }
 
-    setInterval(() => {
-      document.getElementById('live-clock').textContent = new Date().toISOString();
-    }, 1000);
-    initDashboard();
+    async function loadDashboardOverview() {
+      const res = await fetch('/api/dashboard/overview');
+      const json = await res.json();
+      dashboardState = json.data;
+
+      document.getElementById('kpiAttendanceCount').textContent = dashboardState.attendanceRecords.length;
+      document.getElementById('kpiGeofenceCount').textContent = dashboardState.geofences.length;
+      document.getElementById('kpiPhotoCodeCount').textContent = dashboardState.photoCodes.length;
+      document.getElementById('kpiChecklistCount').textContent = dashboardState.checklists.length;
+
+      // Render Overview lists
+      document.getElementById('overviewWatermarkList').innerHTML = dashboardState.watermarks.map(w => `
+        <div class="flex items-center justify-between py-1 border-b border-slate-200/70 last:border-0">
+          <span class="font-medium text-slate-800">${w.name}</span>
+          <span class="px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-600 mono">base_id: ${w.base_id}</span>
+        </div>
+      `).join('');
+
+      document.getElementById('overviewTeamList').innerHTML = dashboardState.teams.map(t => `
+        <div class="flex items-center justify-between py-1 border-b border-slate-200/70 last:border-0">
+          <span class="font-medium text-slate-800">${t.team_name}</span>
+          <span class="text-slate-500">${t.member_count} KS • ${t.photo_count.toLocaleString()} ảnh</span>
+        </div>
+      `).join('');
+
+      document.getElementById('overviewPhotoCodes').innerHTML = dashboardState.photoCodes.slice(0, 4).map(p => `
+        <div class="flex items-center justify-between py-1 border-b border-slate-200/70 last:border-0">
+          <span class="mono font-semibold text-blue-700">${p.photo_code}</span>
+          <span class="text-slate-500 truncate max-w-[220px]">${p.address}</span>
+          <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold">${p.verdict}</span>
+        </div>
+      `).join('');
+
+      // Render Attendance Table
+      document.getElementById('attendanceTableBody').innerHTML = dashboardState.attendanceRecords.map(r => `
+        <tr class="hover:bg-slate-50">
+          <td class="py-2.5 px-3 font-semibold text-slate-900">${r.employeeName}<div class="text-[11px] text-slate-400 mono">${r.userId}</div></td>
+          <td class="py-2.5 px-3"><span class="font-semibold text-blue-700">${r.punchType}</span><div class="text-[11px] text-slate-500 mono">${r.date} ${r.punchTimeFormatted || ''}</div></td>
+          <td class="py-2.5 px-3 text-slate-700">${r.geofenceName}</td>
+          <td class="py-2.5 px-3 mono">${r.distanceMeters}m</td>
+          <td class="py-2.5 px-3 mono text-blue-600">${r.photoCode}</td>
+          <td class="py-2.5 px-3">
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${r.insideGeofence ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-red-50 text-red-700 border border-red-200'}">
+              ${r.punchStatus} (${r.shiftVerdict})
+            </span>
+          </td>
+        </tr>
+      `).join('');
+
+      // Render Geofences
+      document.getElementById('geofenceListContainer').innerHTML = dashboardState.geofences.map(g => `
+        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-slate-900 text-xs">${g.name}</span>
+            <span class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 text-[11px] font-semibold mono">R = ${g.radiusMeters}m</span>
+          </div>
+          <div class="text-[11px] text-slate-500 mono mt-1.5">GPS: ${g.centerLat}, ${g.centerLng} • ID: ${g.geofenceId}</div>
+        </div>
+      `).join('');
+
+      // Render Projects
+      document.getElementById('projectListContainer').innerHTML = dashboardState.projects.map(p => `
+        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
+          <div>
+            <div class="font-bold text-slate-900 text-sm">${p.project_name}</div>
+            <div class="text-xs text-slate-500 mt-0.5">${p.address}</div>
+          </div>
+          <div class="text-right">
+            <div class="text-sm font-extrabold text-blue-600">${p.photo_count.toLocaleString()} ảnh</div>
+            <div class="text-[11px] text-slate-400 mono">R=${p.radius}m</div>
+          </div>
+        </div>
+      `).join('');
+
+      // Render Checklists
+      document.getElementById('checklistContainer').innerHTML = dashboardState.checklists.map(c => `
+        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-slate-900 text-sm">${c.title}</span>
+            <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[11px] font-semibold">${c.category}</span>
+          </div>
+          <div class="space-y-1 text-xs">
+            ${(c.items || []).map(it => `
+              <div class="flex items-center justify-between bg-white px-2.5 py-1.5 rounded border border-slate-200">
+                <span>${it.label}</span>
+                <span class="font-semibold ${it.status === 'PASS' ? 'text-emerald-600' : 'text-amber-600'}">${it.status}</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `).join('');
+
+      // Render Watermarks
+      document.getElementById('watermarkGridContainer').innerHTML = dashboardState.watermarks.map(w => `
+        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="px-2 py-0.5 rounded bg-blue-100 text-blue-700 text-xs font-bold mono">Base #${w.base_id}</span>
+            <span class="text-xs text-slate-400 mono">v${w.version}</span>
+          </div>
+          <div class="font-bold text-slate-900 text-sm">${w.name}</div>
+          <pre class="bg-white p-2 rounded border border-slate-200 text-[11px] mono text-slate-600 overflow-x-auto">${w.water_mark_content}</pre>
+        </div>
+      `).join('');
+
+      // Render Verify List
+      document.getElementById('verifyListContainer').innerHTML = dashboardState.photoCodes.map(p => `
+        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-xs">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-blue-700 mono text-sm">${p.photo_code}</span>
+            <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold">${p.verdict}</span>
+          </div>
+          <div class="text-slate-600">${p.address}</div>
+          <div class="text-[11px] text-slate-400 mono">GPS: ${p.lat}, ${p.lng}</div>
+          <div class="text-[11px] text-slate-400 mono truncate">SHA256: ${p.payload_hash}</div>
+        </div>
+      `).join('');
+    }
+
+    async function updateAttendanceRule() {
+      if (!jwtToken) await acquireAdminToken();
+      const payload = {
+        teamId: document.getElementById('ruleTeamId').value,
+        shiftName: document.getElementById('ruleShiftName').value,
+        shiftStart: document.getElementById('ruleShiftStart').value,
+        shiftEnd: document.getElementById('ruleShiftEnd').value
+      };
+      const res = await fetch('/nextai/v1/app/attendance/rule/update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + jwtToken },
+        body: JSON.stringify(payload)
+      });
+      const json = await res.json();
+      document.getElementById('punchResultBox').textContent = JSON.stringify(json, null, 2);
+      await loadDashboardOverview();
+    }
+
+    async function submitAttendancePunch(outside) {
+      if (!jwtToken) await acquireAdminToken();
+      const lat = outside ? 10.80500 : Number(document.getElementById('punchLat').value);
+      const lng = outside ? 106.73000 : Number(document.getElementById('punchLng').value);
+      const payload = {
+        teamId: 'team_vn_001',
+        geofenceId: 'geo_bason_01',
+        employeeName: document.getElementById('punchEmpName').value,
+        punchType: document.getElementById('punchType').value,
+        lat,
+        lng,
+        shiftVerdict: outside ? 'OUTSIDE_GEOFENCE' : 'ON_TIME'
+      };
+      const res = await fetch('/nextai/v1/app/attendance/punch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + jwtToken },
+        body: JSON.stringify(payload)
+      });
+      const json = await res.json();
+      document.getElementById('punchResultBox').textContent = JSON.stringify(json, null, 2);
+      await loadDashboardOverview();
+    }
+
+    async function exportAttendanceReport() {
+      if (!jwtToken) await acquireAdminToken();
+      const res = await fetch('/nextai/v1/app/attendance/export', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + jwtToken },
+        body: JSON.stringify({ teamId: 'team_vn_001', month: '2026-11', format: 'XLSX' })
+      });
+      const json = await res.json();
+      document.getElementById('punchResultBox').textContent = JSON.stringify(json, null, 2);
+    }
+
+    async function loadCatalog() {
+      const res = await fetch('/api/catalog');
+      const json = await res.json();
+      catalogEndpoints = json.data.endpoints || [];
+      renderEndpointCatalog();
+    }
+
+    function renderEndpointCatalog() {
+      const q = (document.getElementById('apiSearchInput').value || '').toLowerCase();
+      const svc = document.getElementById('apiServiceFilter').value;
+      const filtered = catalogEndpoints.filter(e => {
+        const matchSvc = svc === 'ALL' || e.service === svc;
+        const matchQ = !q || e.path.toLowerCase().includes(q) || String(e.id).includes(q);
+        return matchSvc && matchQ;
+      });
+      document.getElementById('endpointCatalogList').innerHTML = filtered.map(e => `
+        <div onclick="selectEndpointForTest('${e.path.trim()}', '${e.method}')" class="p-2.5 hover:bg-blue-50/60 cursor-pointer flex items-center justify-between text-xs transition">
+          <div class="flex items-center gap-2.5">
+            <span class="text-slate-400 mono w-8">#${e.id}</span>
+            <span class="px-2 py-0.5 rounded font-bold mono text-[10px] ${e.method === 'GET' ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-blue-700'}">${e.method}</span>
+            <span class="mono font-medium text-slate-800">${e.path}</span>
+          </div>
+          <span class="text-[11px] text-slate-400">${e.service}</span>
+        </div>
+      `).join('');
+    }
+
+    function selectEndpointForTest(pathStr, methodStr) {
+      document.getElementById('testerPath').value = pathStr;
+      document.getElementById('testerMethodBadge').textContent = methodStr;
+    }
+
+    async function executeLiveApiTest() {
+      if (!jwtToken) await acquireAdminToken();
+      const pathStr = document.getElementById('testerPath').value.trim();
+      const methodStr = document.getElementById('testerMethodBadge').textContent.trim();
+      let bodyObj = {};
+      try {
+        bodyObj = JSON.parse(document.getElementById('testerBody').value || '{}');
+      } catch (e) {}
+      const opts = {
+        method: methodStr,
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + jwtToken }
+      };
+      if (methodStr !== 'GET') {
+        opts.body = JSON.stringify(bodyObj);
+      }
+      const res = await fetch('/nextai/v1/' + pathStr, opts);
+      const json = await res.json();
+      document.getElementById('testerResponse').textContent = JSON.stringify(json, null, 2);
+    }
+
+    acquireAdminToken().then(() => {
+      loadDashboardOverview();
+      loadCatalog();
+    });
   </script>
 </body>
 </html>

@@ -2,7 +2,7 @@
 
 > **Managed by**: `Agent 0 - CEO ORCHESTRATOR` & `Agent 12 - DOCUMENTATION`  
 > **Standard**: Development Workspace Standard V2.1.2  
-> **Last Updated**: `2026-10-26T08:10:00Z`
+> **Last Updated**: `2026-11-20T16:50:00Z`
 
 ---
 
@@ -65,3 +65,20 @@
 | `AUD-007` | `P1` | `scripts/verify.ps1` & `scripts/test.ps1` Run Real Builds, Security Scans & 15-Group Tests with Hard Exit Codes | ✅ **VERIFIED** | `scripts/verify.ps1`, `scripts/test.ps1` (`EXIT 0`) |
 | `AUD-008` | `P1` | Clean Dependency Lockfile (`Backend/package-lock.json`) & GitHub Actions CI Workflow (`.github/workflows/ci-quality-gate.yml`) | ✅ **VERIFIED** | `Backend/package-lock.json`, `.github/workflows/ci-quality-gate.yml` |
 | `AUD-009` | `P2` | Environment Status Separation (`local_verified`, `staging_ready`, `production_pending_keys`) & Portable Docs (`PROD-14`) | ✅ **VERIFIED** | `.ai/state.json`, `README.md`, `Git-audit/EVIDENCE.md` |
+
+---
+
+## 4. Time Now `v3.0.1` (`versionCode=4`) Release Sprint & Deferred Backlog (`CONVERT/WORKTREE1/`, branch `feat/prototype2-ui`)
+
+| Task ID | Priority | Scope & Deliverable | Status | Verification Evidence |
+|---|:---:|---|:---:|---|
+| `TASK-WT1-BACK-0021` | `P1` | Hardware Back navigation history (`BackNavigationController`) + unified Cupertino Light `ExitConfirmDialog` | ✅ **DONE** | `BackNavigationControllerTest` PASS + verified on Samsung A07 |
+| `TASK-WT1-INTRO-0022` | `P1` | Onboarding Intro Slides redesign (Hướng 1) with 4 demo photos (`res/drawable-xxhdpi/intro_demo_*.jpg`) & 5 authentic Time Now stamps (`34, 120, 21, 80, 43`) | ✅ **DONE** | `IntroSlideSpecTest` PASS + verified on Samsung A07 |
+| `TASK-WT1-BRAND-0023` | `P1` | Unified Brand Blue `"Time"` wordmark (`STAMP_BRAND_BLUE = 0xFF2997FF` / `BRAND = 0xFF0066DC`) across photos, viewfinder, Intro, Splash & dialogs (0 yellow `"Time"`) | ✅ **DONE** | `CupertinoUi.formatTimeNowBrand` & `highlightBrandTime` verified live |
+| `TASK-WT1-NOTIF-0024` | `P1` | 365-day Work Photo Notifications (`assets/notifications/time_now_notifications_365_days_en.json`, 1,095 bodies, 08:00/12:00/17:00) + Firebase click-hour & peak slot analytics | ✅ **DONE** | `WorkNotificationPlanTest` PASS + live `FA-SVC` events verified on Samsung A07 |
+| `TASK-WT1-UI-0025` | `P1` | Un-zoomed Splash icon (`ic_splash_logo_inset.xml` 26% inset), top-anchored `AdsPolicyDialog` + `NativeAdCardHost` (clean white card, no blue top line), Paywall card spacing & fixed `68dp` Terms box | ✅ **DONE** | Verified `0px` CTA shift & clean Native Ad card on Samsung A07 |
+| `TASK-WT1-SUB-0026` | `P0` | Play Billing subscriptions matching `CONVERT/info/Subcription.txt` (`timenow_premium` weekly `$3.99/Week`, `timenow_premium_monthly` `$9.99/Month`, `timenow_premium_yearly` `$49.99/Year`), `LimitedOfferDialog` → real `PaywallDialog`, English persona names, Brand Blue Home `Plus` button | ✅ **DONE** | `PlayBillingCatalogTest` & `PaywallPlanTest` PASS + verified on Samsung A07 |
+| `TASK-WT1-I18N-0027` | `P0` | Complete 50-language I18n synchronization (`assets/i18n/translations.json`: 50 langs × 112 keys, `0` dead languages), modular `I18nCatalogParser` + `LanguagePickerDialog` + `LanguageRowFactory` (live switching + RTL left-alignment fix), shrunk `I18n.java` (`547→198` lines) & `OriginalDialogs.java` (`-374` lines) | ✅ **DONE** | `I18nCatalogTest` PASS (`50/50 × 112`) + verified `uk`, `zh-TW`, `en` on Samsung A07 |
+| `TASK-WT1-REL-0028` | `P0` | Signed Play Console Release Build **`v3.0.1` (`versionCode=4`)** (`targetSdk=36`, Play Billing `9.1.0`, 16 KB aligned, `0` LAN/mock/test IDs, `7/7` JVM tests PASS) | ✅ **DONE** | [`com.photo.gps.timenow-v3.0.1-release.aab`](file:///E:/Decompiler/APP/IMAGE/Timemark/CONVERT/WORKTREE1/apps/android/app/build/outputs/bundle/release/com.photo.gps.timenow-v3.0.1-release.aab) (`5.99 MB`, `jar verified`) + synced copy in `CONVERT/INFO/` |
+| `TASK-WT1-NEXT-0029` | `P2` | **Deferred (`v3.1+`)**: Full Teamspace B2B integration (Android Checklist item UI, Project/Member CRUD, Google Sign-In/OTP, real Cloud upload S3/Drive/OneDrive, Backend production deployment — currently hidden `View.GONE` for Play v3.0.1) | ⏸️ **DEFERRED** | Audited in `OriginalDialogs.java`, `MainActivity.java`, `WatermarkModel.java`, `Backend/src/server.ts` |
+| `TASK-WT1-NEXT-0030` | `P2` | **Optional AdMob Follow-up**: Create dedicated Native Advanced Ad Unit ID in AdMob Console to replace current `300x250 MEDIUM_RECTANGLE` fallback in `AndroidManifest.xml` (`NATIVE_ADVANCED_AD_UNIT_ID`) | ⏸️ **PENDING_CONFIG** | Current Banner fallback verified working in `NativeAdCardHost.java` |

@@ -1,5 +1,6 @@
 package com.nextai.camera;
 
+import com.photo.gps.timenow.R;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
@@ -22,10 +23,6 @@ import android.hardware.camera2.CaptureRequest;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
-import android.media.MediaCodec;
-import android.media.MediaCodecInfo;
-import android.media.MediaFormat;
-import android.media.MediaMuxer;
 import android.media.MediaPlayer;
 import android.os.Build;
 import android.os.Bundle;
@@ -35,9 +32,11 @@ import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.Surface;
 import android.view.TextureView;
 import android.view.View;
@@ -50,25 +49,28 @@ import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
 import android.widget.TextView;
 import android.widget.Toast;
-import java.io.BufferedReader;
+import com.nextai.camera.media.VideoRecorderEngine;
+import com.nextai.camera.ui.common.BackNavigationController;
+import com.nextai.camera.ui.common.ExitConfirmDialog;
 import java.io.File;
-import java.io.FileOutputStream;
-import java.io.InputStreamReader;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.nio.ByteBuffer;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
-import org.json.JSONObject;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
 
+    public static final int REQ_PICK_LOGO_IMAGE = 1001;
+    private Runnable mOnLogoPickedCallback;
+
     private final WatermarkModel mModel = new WatermarkModel();
     private final Handler mUiHandler = new Handler(Looper.getMainLooper());
+    private final BackNavigationController mBackNavController = new BackNavigationController();
+    private Object mBackInvokedCallback;
 
     // Original Fonts from assets/fonts/
     private Typeface mFontBebas;
@@ -78,6 +80,12 @@ public class MainActivity extends Activity {
     // UI References matching activity_camera_preview.xml
     private LinearLayout mRootLayout;
     private FrameLayout mCenterHost;
+    private LinearLayout mBottomOverlayContainer;
+    private TextView mTeamspaceLoginTv;
+    private TextView mVerifyPhotosTv;
+    private TextView mPreviewLabelTv;
+    private TextView mTemplatesLabelTv;
+    private LinearLayout mZoomCol;
     private FrameLayout mBottomActionHost;
     private FrameLayout mViewfinderContainer;
     private TextureView mTextureView;
@@ -95,8 +103,8 @@ public class MainActivity extends Activity {
     private LinearLayout mLayoutPlus;
     private TextView mPlusTv;
     private final TextView[] mZoomPills = new TextView[3];
-    private final TextView[] mModeTabs = new TextView[3];
-    private final View[] mModeDots = new View[3];
+    private final TextView[] mModeTabs = new TextView[5];
+    private final View[] mModeDots = new View[5];
 
     // Original Bottom Action Bar Layouts (layout_preview_global_bottom.xml)
     private LinearLayout mModeRow;
@@ -116,31 +124,49 @@ public class MainActivity extends Activity {
     private TextView mLiveDateTv;
     private TextView mLiveWeatherTv;
     private String mDatePattern = "dd MMM yyyy";
+    private View mActiveStampMapWidget = null;
+    private View mActiveStampQrWidget = null;
+    private View mTopLeftMapWidget = null;
+    private boolean mShownStartupPromo = false;
+    private boolean mShownSessionRatePopup = false;
 
     // Camera2 Hardware & Video Recording State
     private CameraDevice mCameraDevice;
     private CameraCaptureSession mCaptureSession;
     private CaptureRequest.Builder mPreviewRequestBuilder;
+    private Surface mPreviewSurface;
     private boolean mUseFrontCamera = false;
     private Rect mSensorActiveArraySize;
+    private boolean mSupportsZoomRatioRange = false;
+    private float mMinHardwareZoomRatio = 1.0f;
+    private float mMaxHardwareZoomRatio = 8.0f;
+    private ScaleGestureDetector mPinchZoomDetector;
     private boolean mIsRecordingVideo = false;
+    private boolean mVideoAdSuppressed = false;
     private long mVideoStartTimeMs = 0L;
     private File mCurrentVideoFile = null;
-    private final List<Bitmap> mRecordedVideoFrames = new ArrayList<Bitmap>();
+    private final VideoRecorderEngine mVideoRecorderEngine = new VideoRecorderEngine();
+    private final ExecutorService mIoExecutor = Executors.newSingleThreadExecutor();
+    private final com.nextai.camera.location.LocationGeocodeHelper mLocationHelper =
+            new com.nextai.camera.location.LocationGeocodeHelper();
+    private final android.graphics.Matrix mCameraDrawMatrix = new android.graphics.Matrix();
+    private final Paint mCameraDrawPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+    private boolean mPendingVideoStartAfterMicPermission = false;
     private boolean mCountdownActive = false;
+    private android.view.OrientationEventListener mOrientationListener;
+    private int mDeviceOrientationDeg = 0; // 0 = Portrait, 270 = Left-Landscape, 90 = Right-Landscape
+    private int mRawSensorOrientationDeg = -1;
 
     private final Runnable mVideoFrameSampler = new Runnable() {
         @Override
         public void run() {
             if (!mIsRecordingVideo) return;
-            if (mRecordedVideoFrames.size() < 75) {
-                Bitmap wf = captureFastWatermarkedVideoFrame();
-                if (wf != null) {
-                    mRecordedVideoFrames.add(wf);
-                }
+            Bitmap wf = captureFastWatermarkedVideoFrame();
+            if (wf != null) {
+                mVideoRecorderEngine.submitFrame(wf);
             }
             if (mIsRecordingVideo) {
-                mUiHandler.postDelayed(this, 140);
+                mUiHandler.postDelayed(this, 55);
             }
         }
     };
@@ -148,6 +174,7 @@ public class MainActivity extends Activity {
     private final Runnable mClockTicker = new Runnable() {
         @Override
         public void run() {
+            checkSystemUserRotationFallback();
             updateClockTexts();
             if (mIsRecordingVideo && mRecordDurationTv != null) {
                 int sec = Math.max(1, (int) ((System.currentTimeMillis() - mVideoStartTimeMs) / 1000L));
@@ -228,15 +255,199 @@ public class MainActivity extends Activity {
             w.getDecorView().setSystemUiVisibility(flags);
         }
 
+        FirebaseAnalyticsManager.init(this);
+        I18n.init(this);
+        FirebaseAnalyticsManager.logScreen("camera_screen");
+
         loadOriginalFonts();
         mModel.loadState(this);
+        AdsManager.setVipAdFree(mModel.isVipPlus);
         if (mModel.cameraMode < 0 || mModel.cameraMode > 2) {
             mModel.cameraMode = 1;
         }
         setContentView(buildOriginalPreviewActivityLayout());
+        registerHardwareBackHandler();
+        refreshLanguageUI();
+        if (!mModel.capturedPhotos.isEmpty() && mPreviewThumbIv != null) {
+            try {
+                WatermarkModel.CapturedPhoto latest = mModel.capturedPhotos.get(0);
+                if (latest.previewBitmap != null) {
+                    mPreviewThumbIv.setImageBitmap(latest.previewBitmap);
+                } else if (latest.compositeFile != null && latest.compositeFile.exists()) {
+                    Bitmap b = android.graphics.BitmapFactory.decodeFile(latest.compositeFile.getAbsolutePath());
+                    if (b != null) {
+                        latest.previewBitmap = b;
+                        mPreviewThumbIv.setImageBitmap(b);
+                    }
+                }
+            } catch (Throwable thumbErr) {
+                Log.w("MainActivity", "Initial gallery thumbnail decode warning: " + thumbErr.getMessage());
+            }
+        }
 
-        requestCameraAndLocationPermissions();
+        // Silently verify VIP entitlement state against Google Play Store
+        PlayBillingManager.syncActiveEntitlements(this, new PlayBillingManager.EntitlementSyncCallback() {
+            @Override
+            public void onEntitlementSynced(boolean hasActiveVip, String activeProductId) {
+                if (isFinishing() || isDestroyed()) return;
+                if (mModel.isVipPlus != hasActiveVip) {
+                    mModel.isVipPlus = hasActiveVip;
+                    mModel.saveState(MainActivity.this);
+                    AdsManager.setVipAdFree(hasActiveVip);
+                }
+            }
+        });
+
         initLiveGpsListener();
+        initOrientationSensorListener();
+        com.nextai.camera.notifications.WorkNotificationScheduler.ensureScheduled(this);
+        boolean openedFromNotification = handleWorkNotificationLaunch(getIntent());
+
+        if (!mModel.onboardingCompleted) {
+            mUiHandler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (!isFinishing()) {
+                        mShownStartupPromo = true;
+                        OriginalDialogs.showOnboardingFlow(MainActivity.this, mModel, new Runnable() {
+                            @Override
+                            public void run() {
+                                rebuildWatermarkOverlay();
+                                refreshLanguageUI();
+                                requestCameraAndLocationPermissions();
+                                com.nextai.camera.notifications.WorkNotificationScheduler.ensureScheduled(MainActivity.this);
+                                if (!OriginalDialogs.isNetworkAvailable(MainActivity.this)) {
+                                    OriginalDialogs.showNoInternetDialog(MainActivity.this, mModel, null);
+                                }
+                            }
+                        });
+                    }
+                }
+            }, 250);
+        } else if (!openedFromNotification) {
+            mUiHandler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (!isFinishing()) {
+                        OriginalDialogs.showSplashScreenDialog(MainActivity.this, mModel, false, new Runnable() {
+                            @Override
+                            public void run() {
+                                AdsManager.showAppOpenOnColdStart(MainActivity.this, new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        if (isFinishing() || isDestroyed()) {
+                                            return;
+                                        }
+                                        requestCameraAndLocationPermissions();
+                                        if (!OriginalDialogs.isNetworkAvailable(MainActivity.this)) {
+                                            OriginalDialogs.showNoInternetDialog(MainActivity.this, mModel, null);
+                                        } else if (!mModel.isVipPlus && !mShownStartupPromo) {
+                                            mShownStartupPromo = true;
+                                            OriginalDialogs.showPrePaywallNotificationDialog(MainActivity.this, mModel, null);
+                                        }
+                                    }
+                                });
+                            }
+                        });
+                    }
+                }
+            }, 150);
+        } else {
+            requestCameraAndLocationPermissions();
+        }
+    }
+
+    @Override
+    protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleWorkNotificationLaunch(intent);
+    }
+
+    private boolean handleWorkNotificationLaunch(android.content.Intent intent) {
+        return com.nextai.camera.notifications.WorkNotificationScheduler.handleLaunchIntent(
+                this, intent, new Runnable() {
+                    @Override
+                    public void run() {
+                        mShownStartupPromo = true;
+                        applyCameraModeFromBack(1);
+                    }
+                });
+    }
+
+    public void launchLogoAlbumPicker(Runnable onPicked) {
+        this.mOnLogoPickedCallback = onPicked;
+        try {
+            android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_GET_CONTENT);
+            intent.setType("image/*");
+            intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+            startActivityForResult(android.content.Intent.createChooser(intent, "Select Logo Image"), REQ_PICK_LOGO_IMAGE);
+        } catch (Throwable t) {
+            Toast.makeText(this, "Unable to open album picker", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PICK_LOGO_IMAGE && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            try {
+                java.io.InputStream is = getContentResolver().openInputStream(data.getData());
+                Bitmap raw = android.graphics.BitmapFactory.decodeStream(is);
+                if (is != null) is.close();
+                if (raw != null) {
+                    int maxDim = 240;
+                    int w = raw.getWidth();
+                    int h = raw.getHeight();
+                    if (w > maxDim || h > maxDim) {
+                        float ratio = Math.min((float) maxDim / w, (float) maxDim / h);
+                        raw = Bitmap.createScaledBitmap(raw, Math.max(1, Math.round(w * ratio)), Math.max(1, Math.round(h * ratio)), true);
+                    }
+                    mModel.setBrandLogoFromBitmap(this, raw, mModel.brandLogoText);
+                    rebuildWatermarkOverlay();
+                    if (mOnLogoPickedCallback != null) {
+                        mOnLogoPickedCallback.run();
+                    }
+                    Toast.makeText(this, "Logo applied from album", Toast.LENGTH_SHORT).show();
+                }
+            } catch (Throwable t) {
+                Toast.makeText(this, "Could not load selected image", Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
+    public void refreshLanguageUI() {
+        if (mVerifyPhotosTv != null) {
+            mVerifyPhotosTv.setText(" " + I18n.tr(mModel, "Verify Photos"));
+        }
+        if (mPlusTv != null) {
+            mPlusTv.setText(mModel.isVipPlus ? " VIP" : (" " + I18n.tr(mModel, "Plus")));
+        }
+        AdsManager.setVipAdFree(mModel != null && mModel.isVipPlus);
+        if (mTeamspaceLoginTv != null) {
+            mTeamspaceLoginTv.setText(I18n.tr(mModel, "Log in to Teamspace  →"));
+        }
+        if (mPreviewLabelTv != null) {
+            mPreviewLabelTv.setText(I18n.tr(mModel, "Preview"));
+        }
+        if (mTemplatesLabelTv != null) {
+            mTemplatesLabelTv.setText(I18n.tr(mModel, "Templates"));
+        }
+        String[] tabKeys = new String[]{"Reports", "Video", "Photo", "Clock", "Checklist"};
+        for (int i = 0; i < 5; i++) {
+            if (mModeTabs[i] != null) {
+                mModeTabs[i].setText(I18n.tr(mModel, tabKeys[i]));
+            }
+        }
+        if (mWorkStatusTv != null) {
+            mWorkStatusTv.setText(I18n.tr(mModel, mIsWorkingState ? "working" : "off_work"));
+        }
+        if (mClockTypeTv != null) {
+            mClockTypeTv.setText(I18n.tr(mModel, mIsWorkingState ? "clock_out" : "clock_in"));
+        }
+        if (mStartBreakTv != null) {
+            mStartBreakTv.setText(I18n.tr(mModel, "start_break"));
+        }
     }
 
     private void loadOriginalFonts() {
@@ -257,7 +468,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    // Builds the exact layout hierarchy of activity_camera_preview.xml
+    // Builds the exact layout hierarchy of activity_camera_preview.xml + 6.jpg full-screen camera
     private View buildOriginalPreviewActivityLayout() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -266,13 +477,13 @@ public class MainActivity extends Activity {
         root.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // =================================================================================
-        // 1. TOP BAR: view_preview_title_normal_global.xml (height 52dp, white #FFFFFF)
+        // 1. TOP BAR: view_preview_title_normal_global.xml (height 52dp, white #FFFFFF, 6.jpg)
         // =================================================================================
         RelativeLayout topBar = new RelativeLayout(this);
         topBar.setBackgroundColor(0xFFFFFFFF);
         topBar.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
 
-        // Left: menuIv (home_tool_border_menu, 40dp x 40dp, marginStart 12dp)
+        // Left: menuIv (home_tool_border_menu, 40dp x 40dp, marginStart 10dp)
         ImageView menuIv = new ImageView(this);
         menuIv.setId(View.generateViewId());
         menuIv.setImageResource(R.drawable.home_tool_border_menu);
@@ -281,11 +492,13 @@ public class MainActivity extends Activity {
         RelativeLayout.LayoutParams menuLp = new RelativeLayout.LayoutParams(dp(40), dp(40));
         menuLp.addRule(RelativeLayout.ALIGN_PARENT_START);
         menuLp.addRule(RelativeLayout.CENTER_VERTICAL);
-        menuLp.setMarginStart(dp(12));
+        menuLp.setMarginStart(dp(10));
         menuIv.setLayoutParams(menuLp);
         menuIv.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                FirebaseAnalyticsManager.logButtonClick("btn_menu_settings");
+                FirebaseAnalyticsManager.logScreen("screen_settings_drawer");
                 OriginalDialogs.showLeftSettingsDrawer(MainActivity.this, mModel, new Runnable() {
                     @Override
                     public void run() {
@@ -295,26 +508,101 @@ public class MainActivity extends Activity {
                     @Override
                     public void run() {
                         rebuildWatermarkOverlay();
+                        refreshLanguageUI();
                     }
                 });
             }
         });
         topBar.addView(menuIv);
 
-        // Left-2: flashIv (flash_off_dark, 40dp x 40dp, marginStart 60dp)
+        // Left-Center: operation_layout (1dp #333333 stroke pill with "Verify Photos" matching PROTOTYPE2)
+        LinearLayout opLayout = new LinearLayout(this);
+        opLayout.setOrientation(LinearLayout.HORIZONTAL);
+        opLayout.setGravity(Gravity.CENTER_VERTICAL);
+        opLayout.setBackground(roundedRect(CupertinoUi.BG_WHITE, 18, dp(1), 0xFF333333));
+        opLayout.setPadding(dp(11), dp(5), dp(11), dp(5));
+        RelativeLayout.LayoutParams opLp = new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
+        opLp.addRule(RelativeLayout.ALIGN_PARENT_START);
+        opLp.addRule(RelativeLayout.CENTER_VERTICAL);
+        opLp.setMarginStart(dp(56));
+        opLayout.setLayoutParams(opLp);
+
+        ImageView opIcon = new ImageView(this);
+        opIcon.setImageResource(R.drawable.tool_border_safe_green);
+        opLayout.addView(opIcon, new LinearLayout.LayoutParams(dp(15), dp(15)));
+
+        mVerifyPhotosTv = new TextView(this);
+        mVerifyPhotosTv.setText(" Verify Photos");
+        mVerifyPhotosTv.setTextSize(12f);
+        mVerifyPhotosTv.setTypeface(Typeface.DEFAULT_BOLD);
+        mVerifyPhotosTv.setTextColor(CupertinoUi.INK_PRIMARY);
+        opLayout.addView(mVerifyPhotosTv);
+        opLayout.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                FirebaseAnalyticsManager.logButtonClick("btn_verify_photos");
+                FirebaseAnalyticsManager.logScreen("screen_verify_center");
+                OriginalDialogs.showVerifyCenterDialog(MainActivity.this, mModel);
+            }
+        });
+        topBar.addView(opLayout);
+
+        // Right Container: Apple Space-Black layoutPlus pill + flashIv + ivSwitchCamera
+        LinearLayout rightContainer = new LinearLayout(this);
+        rightContainer.setOrientation(LinearLayout.HORIZONTAL);
+        rightContainer.setGravity(Gravity.CENTER_VERTICAL);
+        RelativeLayout.LayoutParams rcLp = new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rcLp.addRule(RelativeLayout.ALIGN_PARENT_END);
+        rcLp.addRule(RelativeLayout.CENTER_VERTICAL);
+        rcLp.setMarginEnd(dp(10));
+        rightContainer.setLayoutParams(rcLp);
+
+        mLayoutPlus = new LinearLayout(this);
+        mLayoutPlus.setOrientation(LinearLayout.HORIZONTAL);
+        mLayoutPlus.setGravity(Gravity.CENTER_VERTICAL);
+        mLayoutPlus.setBackground(roundedRect(CupertinoUi.BRAND, 16, 0, 0));
+        mLayoutPlus.setPadding(dp(11), dp(4), dp(11), dp(4));
+        LinearLayout.LayoutParams plusLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32));
+        plusLp.setMarginEnd(dp(6));
+        mLayoutPlus.setLayoutParams(plusLp);
+
+        ImageView crownIv = new ImageView(this);
+        crownIv.setImageResource(R.drawable.ic_vip_crown);
+        mLayoutPlus.addView(crownIv, new LinearLayout.LayoutParams(dp(13), dp(13)));
+
+        mPlusTv = new TextView(this);
+        mPlusTv.setText(" Plus");
+        mPlusTv.setTextSize(12f);
+        mPlusTv.setTypeface(Typeface.DEFAULT_BOLD);
+        mPlusTv.setTextColor(CupertinoUi.BG_WHITE);
+        mLayoutPlus.addView(mPlusTv);
+        mLayoutPlus.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                FirebaseAnalyticsManager.logButtonClick("btn_vip_plus");
+                FirebaseAnalyticsManager.logScreen("screen_vip_purchase");
+                OriginalDialogs.showPurchaseDialog(MainActivity.this, mModel, new Runnable() {
+                    @Override
+                    public void run() {
+                        rebuildWatermarkOverlay();
+                    }
+                });
+            }
+        });
+        rightContainer.addView(mLayoutPlus);
+
         mFlashIv = new ImageView(this);
         mFlashIv.setImageResource(R.drawable.flash_off_dark);
         mFlashIv.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        mFlashIv.setPadding(dp(8), dp(8), dp(8), dp(8));
-        RelativeLayout.LayoutParams flashLp = new RelativeLayout.LayoutParams(dp(40), dp(40));
-        flashLp.addRule(RelativeLayout.ALIGN_PARENT_START);
-        flashLp.addRule(RelativeLayout.CENTER_VERTICAL);
-        flashLp.setMarginStart(dp(60));
+        mFlashIv.setPadding(dp(6), dp(6), dp(6), dp(6));
+        LinearLayout.LayoutParams flashLp = new LinearLayout.LayoutParams(dp(36), dp(36));
+        flashLp.setMarginEnd(dp(4));
         mFlashIv.setLayoutParams(flashLp);
         mFlashIv.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 mModel.flashMode = (mModel.flashMode + 1) % 3;
+                FirebaseAnalyticsManager.logButtonClick("btn_flash_toggle", "mode", String.valueOf(mModel.flashMode));
                 if (mModel.flashMode == 0) {
                     mFlashIv.setImageResource(R.drawable.flash_off_dark);
                     Toast.makeText(MainActivity.this, "Flash: Off", Toast.LENGTH_SHORT).show();
@@ -328,85 +616,17 @@ public class MainActivity extends Activity {
                 updateCameraPreviewSession();
             }
         });
-        topBar.addView(mFlashIv);
-
-        // Center: operation_layout (bg_operation_layout_black: 1dp #444444 stroke pill with Verify Center)
-        LinearLayout opLayout = new LinearLayout(this);
-        opLayout.setOrientation(LinearLayout.HORIZONTAL);
-        opLayout.setGravity(Gravity.CENTER_VERTICAL);
-        opLayout.setBackground(roundedRect(0xFFFFFFFF, 18, dp(1), 0xFF444444));
-        opLayout.setPadding(dp(10), dp(4), dp(10), dp(4));
-        RelativeLayout.LayoutParams opLp = new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        opLp.addRule(RelativeLayout.CENTER_IN_PARENT);
-        opLayout.setLayoutParams(opLp);
-
-        ImageView opIcon = new ImageView(this);
-        opIcon.setImageResource(R.drawable.tool_border_safe_green);
-        opLayout.addView(opIcon, new LinearLayout.LayoutParams(dp(15), dp(15)));
-
-        TextView opText = new TextView(this);
-        opText.setText(" Verify Center");
-        opText.setTextSize(13);
-        opText.setTextColor(0xFF444444);
-        opLayout.addView(opText);
-        opLayout.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                OriginalDialogs.showVerifyCenterDialog(MainActivity.this, mModel);
-            }
-        });
-        topBar.addView(opLayout);
-
-        // Right Container: layoutPlus (#282828 pill with ic_vip_crown + "Plus") + ivSwitchCamera
-        LinearLayout rightContainer = new LinearLayout(this);
-        rightContainer.setOrientation(LinearLayout.HORIZONTAL);
-        rightContainer.setGravity(Gravity.CENTER_VERTICAL);
-        RelativeLayout.LayoutParams rcLp = new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rcLp.addRule(RelativeLayout.ALIGN_PARENT_END);
-        rcLp.addRule(RelativeLayout.CENTER_VERTICAL);
-        rcLp.setMarginEnd(dp(16));
-        rightContainer.setLayoutParams(rcLp);
-
-        mLayoutPlus = new LinearLayout(this);
-        mLayoutPlus.setOrientation(LinearLayout.HORIZONTAL);
-        mLayoutPlus.setGravity(Gravity.CENTER_VERTICAL);
-        mLayoutPlus.setBackground(roundedRect(0xFF282828, 12, 0, 0));
-        mLayoutPlus.setPadding(dp(8), dp(3), dp(8), dp(3));
-        LinearLayout.LayoutParams plusLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(24));
-        plusLp.setMarginEnd(dp(12));
-        mLayoutPlus.setLayoutParams(plusLp);
-
-        ImageView crownIv = new ImageView(this);
-        crownIv.setImageResource(R.drawable.ic_vip_crown);
-        mLayoutPlus.addView(crownIv, new LinearLayout.LayoutParams(dp(14), dp(14)));
-
-        mPlusTv = new TextView(this);
-        mPlusTv.setText(" Plus");
-        mPlusTv.setTextSize(12);
-        mPlusTv.setTypeface(Typeface.DEFAULT_BOLD);
-        mPlusTv.setTextColor(0xFFFFFFFF);
-        mLayoutPlus.addView(mPlusTv);
-        mLayoutPlus.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                OriginalDialogs.showPurchaseDialog(MainActivity.this, mModel, new Runnable() {
-                    @Override
-                    public void run() {
-                        rebuildWatermarkOverlay();
-                    }
-                });
-            }
-        });
-        rightContainer.addView(mLayoutPlus);
+        rightContainer.addView(mFlashIv);
 
         ImageView switchCamIv = new ImageView(this);
         switchCamIv.setImageResource(R.drawable.img_camera_switch);
         switchCamIv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        switchCamIv.setLayoutParams(new LinearLayout.LayoutParams(dp(30), dp(30)));
+        switchCamIv.setLayoutParams(new LinearLayout.LayoutParams(dp(28), dp(28)));
         switchCamIv.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 mUseFrontCamera = !mUseFrontCamera;
+                FirebaseAnalyticsManager.logButtonClick("btn_switch_camera", "use_front", String.valueOf(mUseFrontCamera));
                 closeCameraHardware();
                 openCameraHardware();
             }
@@ -416,8 +636,14 @@ public class MainActivity extends Activity {
         topBar.addView(rightContainer);
         root.addView(topBar);
 
+        // Subtle Cupertino hairline below header
+        View topDivider = new View(this);
+        topDivider.setBackgroundColor(CupertinoUi.BORDER_ROAD);
+        root.addView(topDivider, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+
         // =================================================================================
-        // 2. CAMERA VIEWFINDER: view_camera / fl_water_container (4:3 default)
+        // 2. FULL-SCREEN CAMERA VIEWFINDER + TOP-LAYER TRANSPARENT CONTROLS (6.jpg)
         // =================================================================================
         mRootLayout = root;
         FrameLayout centerHost = new FrameLayout(this);
@@ -425,40 +651,33 @@ public class MainActivity extends Activity {
         centerHost.setBackgroundColor(0xFF000000);
         centerHost.setClipChildren(false);
         centerHost.setClipToPadding(false);
-        int screenW = getResources().getDisplayMetrics().widthPixels;
-        int initialVfH = Math.round(screenW * 4f / 3f);
-        centerHost.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, initialVfH));
+        centerHost.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        centerHost.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                                       int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                int h = bottom - top;
+                int oh = oldBottom - oldTop;
+                if (h > 0 && h != oh) {
+                    centerHost.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            applyAspectRatioLayout();
+                        }
+                    });
+                }
+            }
+        });
 
         mViewfinderContainer = new FrameLayout(this);
-        mViewfinderContainer.setBackgroundColor(0xFF101820);
+        mViewfinderContainer.setBackgroundColor(0xFF000000);
         mViewfinderContainer.setClipChildren(false);
         mViewfinderContainer.setClipToPadding(false);
         FrameLayout.LayoutParams vfLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         vfLp.gravity = Gravity.CENTER;
         mViewfinderContainer.setLayoutParams(vfLp);
 
-        // Fallback Scene Canvas underneath TextureView
-        View fallbackScene = new View(this) {
-            private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            @Override
-            protected void onDraw(Canvas c) {
-                super.onDraw(c);
-                int w = getWidth();
-                int h = getHeight();
-                p.setShader(new LinearGradient(0, 0, 0, h * 0.58f, 0xFF4A90E2, 0xFF87CEEB, Shader.TileMode.CLAMP));
-                c.drawRect(0, 0, w, h * 0.58f, p);
-                p.setShader(null);
-                p.setColor(0xFF566573);
-                c.drawRect(0, h * 0.58f, w, h, p);
-                p.setColor(0xFF2C3E50);
-                c.drawRect(w * 0.12f, h * 0.18f, w * 0.52f, h * 0.58f, p);
-                p.setColor(0xFF34495E);
-                c.drawRect(w * 0.56f, h * 0.25f, w * 0.88f, h * 0.58f, p);
-            }
-        };
-        mViewfinderContainer.addView(fallbackScene, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        // Live Hardware Camera2 TextureView
+        // Live Hardware Camera2 TextureView (opens directly without any default fallback scene image)
         mTextureView = new TextureView(this);
         mTextureView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
             @Override
@@ -489,6 +708,29 @@ public class MainActivity extends Activity {
                 }
             }
         });
+        mPinchZoomDetector = new ScaleGestureDetector(this, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override
+            public boolean onScale(ScaleGestureDetector detector) {
+                float factor = detector.getScaleFactor();
+                if (Float.isNaN(factor) || Float.isInfinite(factor) || factor <= 0f) return false;
+                float nextZoom = clampFloat(mModel.zoomLevel * factor, 0.6f, 4.0f);
+                if (Math.abs(nextZoom - mModel.zoomLevel) >= 0.01f) {
+                    mModel.zoomLevel = nextZoom;
+                    updateZoomPillsUI();
+                    updateCameraPreviewSession();
+                }
+                return true;
+            }
+        });
+        mTextureView.setOnTouchListener(new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                if (mPinchZoomDetector != null) {
+                    mPinchZoomDetector.onTouchEvent(event);
+                }
+                return true;
+            }
+        });
         mViewfinderContainer.addView(mTextureView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // Right-Edge Vertical Anti-Fake Photo Code (anti_code_view in activity_camera_preview.xml)
@@ -504,31 +746,34 @@ public class MainActivity extends Activity {
         mAntiCodeVerticalTv.setLayoutParams(acLp);
         mViewfinderContainer.addView(mAntiCodeVerticalTv);
 
-        // Right-Side Zoom Scale Widget (layout_camera_scale_widget.xml: 2 | 1x | .6)
+        // Right-Side Floating Column (6.jpg):
+        // Zoom Pills (2 | 1.0x | .6) + Pencil Edit Note (@drawable/ic_quick_note) + Map Pin Edit Location (@drawable/cam_loc_btn)
         LinearLayout zoomCol = new LinearLayout(this);
+        mZoomCol = zoomCol;
         zoomCol.setOrientation(LinearLayout.VERTICAL);
         zoomCol.setGravity(Gravity.CENTER_HORIZONTAL);
         FrameLayout.LayoutParams zColLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         zColLp.gravity = Gravity.BOTTOM | Gravity.END;
-        zColLp.setMargins(0, 0, dp(10), dp(64));
+        zColLp.setMargins(0, 0, dp(10), dp(44));
         zoomCol.setLayoutParams(zColLp);
 
         final float[] zoomVals = new float[]{2.0f, 1.0f, 0.6f};
-        final String[] zoomLabels = new String[]{"2", "1x", ".6"};
+        final String[] zoomLabels = new String[]{"2", "1.0x", ".6"};
         for (int i = 0; i < 3; i++) {
             final int idx = i;
             TextView zTv = new TextView(this);
             zTv.setText(zoomLabels[i]);
-            zTv.setTextSize(10);
+            zTv.setTextSize(10.5f);
             zTv.setTypeface(Typeface.DEFAULT_BOLD);
             zTv.setTextColor(0xFFFFFFFF);
             zTv.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams zLp = new LinearLayout.LayoutParams(dp(28), dp(28));
-            zLp.setMargins(0, dp(5), 0, dp(5));
+            LinearLayout.LayoutParams zLp = new LinearLayout.LayoutParams(dp(34), dp(34));
+            zLp.setMargins(0, dp(4), 0, dp(4));
             zTv.setLayoutParams(zLp);
             zTv.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
+                    FirebaseAnalyticsManager.logButtonClick("btn_zoom", "level", zoomLabels[idx]);
                     mModel.zoomLevel = zoomVals[idx];
                     updateZoomPillsUI();
                     updateCameraPreviewSession();
@@ -538,6 +783,60 @@ public class MainActivity extends Activity {
             zoomCol.addView(zTv);
         }
         updateZoomPillsUI();
+
+        // Borderless Quick Note icon button
+        ImageView quickNoteBtn = new ImageView(this);
+        quickNoteBtn.setImageResource(R.drawable.ic_quick_note);
+        quickNoteBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        quickNoteBtn.setBackground(null);
+        quickNoteBtn.setPadding(dp(4), dp(4), dp(4), dp(4));
+        LinearLayout.LayoutParams qnLp = new LinearLayout.LayoutParams(dp(36), dp(36));
+        qnLp.setMargins(0, dp(8), 0, dp(4));
+        quickNoteBtn.setLayoutParams(qnLp);
+        quickNoteBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                FirebaseAnalyticsManager.logButtonClick("btn_quick_note");
+                FirebaseAnalyticsManager.logScreen("screen_quick_note");
+                OriginalDialogs.showQuickNoteDialog(MainActivity.this, mModel, new Runnable() {
+                    @Override
+                    public void run() {
+                        rebuildWatermarkOverlay();
+                    }
+                });
+            }
+        });
+        zoomCol.addView(quickNoteBtn);
+
+        // Borderless Location Pin icon button
+        ImageView locMapBtn = new ImageView(this);
+        locMapBtn.setImageResource(R.drawable.cam_loc_btn);
+        locMapBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        locMapBtn.setBackground(null);
+        locMapBtn.setPadding(dp(4), dp(4), dp(4), dp(4));
+        LinearLayout.LayoutParams lmLp = new LinearLayout.LayoutParams(dp(36), dp(36));
+        lmLp.setMargins(0, dp(8), 0, dp(2));
+        locMapBtn.setLayoutParams(lmLp);
+        locMapBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                FirebaseAnalyticsManager.logButtonClick("btn_location_map");
+                FirebaseAnalyticsManager.logScreen("screen_location_map");
+                OriginalDialogs.showEditLocationMapDialog(MainActivity.this, mModel, new Runnable() {
+                    @Override
+                    public void run() {
+                        rebuildWatermarkOverlay();
+                    }
+                }, new Runnable() {
+                    @Override
+                    public void run() {
+                        initLiveGpsListener();
+                    }
+                });
+            }
+        });
+        zoomCol.addView(locMapBtn);
+
         mViewfinderContainer.addView(zoomCol);
 
         // Optional Grid Lines (3x3) & Leveler Overlay
@@ -583,16 +882,77 @@ public class MainActivity extends Activity {
         mViewfinderContainer.addView(mTimerCountdownTv);
 
         // Bottom-Left Draggable & Clickable Live Watermark Overlay (waterMarkLayoutRl)
-        mWatermarkCardContainer = new LinearLayout(this);
+        mWatermarkCardContainer = new LinearLayout(this) {
+            @Override
+            protected LayoutParams generateDefaultLayoutParams() {
+                return new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            }
+
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int unconstrainedHeightSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+                super.onMeasure(widthMeasureSpec, unconstrainedHeightSpec);
+                int totalH = getPaddingTop() + getPaddingBottom();
+                int maxW = getMeasuredWidth();
+                int padW = getPaddingLeft() + getPaddingRight();
+                for (int i = 0; i < getChildCount(); i++) {
+                    View c = getChildAt(i);
+                    if (c == null || c.getVisibility() == View.GONE) continue;
+                    LayoutParams lp = (LayoutParams) c.getLayoutParams();
+                    int topM = (lp != null) ? lp.topMargin : 0;
+                    int botM = (lp != null) ? lp.bottomMargin : 0;
+                    int leftM = (lp != null) ? lp.leftMargin : 0;
+                    int rightM = (lp != null) ? lp.rightMargin : 0;
+                    totalH += c.getMeasuredHeight() + topM + botM;
+                    int cw = padW + c.getMeasuredWidth() + leftM + rightM;
+                    if (cw > maxW) maxW = cw;
+                }
+                if (totalH > getMeasuredHeight() || maxW > getMeasuredWidth()) {
+                    setMeasuredDimension(maxW, Math.max(getMeasuredHeight(), totalH));
+                }
+            }
+
+            @Override
+            protected void onLayout(boolean changed, int l, int t, int r, int b) {
+                super.onLayout(changed, l, t, r, b);
+                applyWatermarkScreenPositionImmediate();
+            }
+        };
         mWatermarkCardContainer.setOrientation(LinearLayout.VERTICAL);
         mWatermarkCardContainer.setClipChildren(false);
         mWatermarkCardContainer.setClipToPadding(false);
         FrameLayout.LayoutParams wmLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         wmLp.gravity = Gravity.BOTTOM | Gravity.START;
-        wmLp.setMargins(dp(10), dp(10), dp(42), dp(12));
+        wmLp.setMargins(dp(6), dp(6), dp(6), dp(4));
         mWatermarkCardContainer.setLayoutParams(wmLp);
         setupDraggableAndClickableWatermark(mWatermarkCardContainer);
         mViewfinderContainer.addView(mWatermarkCardContainer);
+
+        // Top-Left Google Maps Thumbnail Widget (94dp x 94dp, matching Image 1 e185d6c6...)
+        mTopLeftMapWidget = new View(this) {
+            @Override
+            protected void onDraw(Canvas c) {
+                super.onDraw(c);
+                OriginalDialogs.drawGoogleMapThumbnailCanvas(c, MainActivity.this, getWidth(), getHeight(), 6f, mModel);
+            }
+        };
+        FrameLayout.LayoutParams tlmLp = new FrameLayout.LayoutParams(dp(94), dp(94));
+        tlmLp.gravity = Gravity.TOP | Gravity.START;
+        tlmLp.setMargins(dp(10), dp(10), dp(10), dp(10));
+        mTopLeftMapWidget.setLayoutParams(tlmLp);
+        mTopLeftMapWidget.setVisibility(View.GONE);
+        mTopLeftMapWidget.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                OriginalDialogs.showInteractiveGpsMapDialog(MainActivity.this, mModel, new Runnable() {
+                    @Override
+                    public void run() {
+                        rebuildWatermarkOverlay();
+                    }
+                });
+            }
+        });
+        mViewfinderContainer.addView(mTopLeftMapWidget);
 
         // Bottom-Right Official Developer Watermark Badge ("Photo by / Time Now")
         mPhotoByBadgeContainer = new LinearLayout(this);
@@ -608,10 +968,7 @@ public class MainActivity extends Activity {
         mPhotoByBadgeContainer.addView(photoByTv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView brandLogoTv = new TextView(this);
-        SpannableStringBuilder brandSpan = new SpannableStringBuilder("Time Now");
-        brandSpan.setSpan(new ForegroundColorSpan(0xFFFFE02E), 0, 4, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        brandSpan.setSpan(new ForegroundColorSpan(0xFFFFFFFF), 4, 8, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        brandLogoTv.setText(brandSpan);
+        brandLogoTv.setText(CupertinoUi.formatTimeNowBrand(true));
         brandLogoTv.setTextSize(16.5f);
         brandLogoTv.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         brandLogoTv.setGravity(Gravity.END);
@@ -623,7 +980,7 @@ public class MainActivity extends Activity {
 
         FrameLayout.LayoutParams pbLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         pbLp.gravity = Gravity.BOTTOM | Gravity.END;
-        pbLp.setMargins(dp(10), dp(10), dp(10), dp(10));
+        pbLp.setMargins(dp(6), dp(6), dp(6), dp(4));
         mPhotoByBadgeContainer.setLayoutParams(pbLp);
         mViewfinderContainer.addView(mPhotoByBadgeContainer);
 
@@ -635,132 +992,55 @@ public class MainActivity extends Activity {
         mViewfinderContainer.addView(mShutterFlashView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         centerHost.addView(mViewfinderContainer);
-        root.addView(centerHost);
 
         // =================================================================================
-        // 3. BOTTOM MODE TABS: layout_preview_bottom_fun_global.xml (white #FFFFFF)
-        //    Exact 3 Original Modes: Video | Photo | Attendance
-        //    (Switches to centered recording duration pill when video recording is active)
+        // 3. CUPERTINO LIGHT CAMERA BOTTOM DOCK (White chrome matching PROTOTYPE2)
         // =================================================================================
-        LinearLayout modeSection = new LinearLayout(this);
-        modeSection.setOrientation(LinearLayout.VERTICAL);
-        modeSection.setGravity(Gravity.CENTER);
-        modeSection.setBackgroundColor(0xFFFFFFFF);
-        modeSection.setMinimumHeight(dp(38));
-        modeSection.setPadding(0, dp(6), 0, dp(2));
-        modeSection.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        mBottomOverlayContainer = new LinearLayout(this);
+        mBottomOverlayContainer.setOrientation(LinearLayout.VERTICAL);
+        mBottomOverlayContainer.setBackgroundColor(CupertinoUi.BG_WHITE);
+        mBottomOverlayContainer.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        LinearLayout modeRow = new LinearLayout(this);
-        mModeRow = modeRow;
-        modeRow.setOrientation(LinearLayout.HORIZONTAL);
-        modeRow.setGravity(Gravity.CENTER);
-        modeRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        String[] modes = new String[]{"Video", "Photo", "Attendance"};
-        for (int i = 0; i < 3; i++) {
-            final int idx = i;
-            LinearLayout tabCol = new LinearLayout(this);
-            tabCol.setOrientation(LinearLayout.VERTICAL);
-            tabCol.setGravity(Gravity.CENTER_HORIZONTAL);
-            tabCol.setPadding(dp(4), dp(2), dp(4), dp(2));
+        View dockTopHairline = new View(this);
+        dockTopHairline.setBackgroundColor(CupertinoUi.BORDER_ROAD);
+        mBottomOverlayContainer.addView(dockTopHairline, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
 
-            TextView tv = new TextView(this);
-            tv.setText(modes[i]);
-            tv.setSingleLine(true);
-            tv.setIncludeFontPadding(false);
-            tv.setGravity(Gravity.CENTER);
-            tv.setTextSize(14.5f);
-            LinearLayout.LayoutParams tvLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            tvLp.gravity = Gravity.CENTER_HORIZONTAL;
-            tabCol.addView(tv, tvLp);
+        // 3A. Teamspace strip bar (temporarily hidden for Google Play release)
+        LinearLayout teamspaceBar = new LinearLayout(this);
+        teamspaceBar.setOrientation(LinearLayout.HORIZONTAL);
+        teamspaceBar.setGravity(Gravity.CENTER);
+        teamspaceBar.setBackgroundColor(CupertinoUi.BG_SOFT);
+        teamspaceBar.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32)));
+        teamspaceBar.setVisibility(View.GONE);
 
-            View dot = new View(this);
-            dot.setBackground(roundedRect(0xFF222222, 2.5f, 0, 0));
-            LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(5), dp(5));
-            dotLp.gravity = Gravity.CENTER_HORIZONTAL;
-            dotLp.setMargins(0, dp(4), 0, 0);
-            dot.setLayoutParams(dotLp);
-            tabCol.addView(dot);
+        mTeamspaceLoginTv = new TextView(this);
+        mTeamspaceLoginTv.setText("Log in to Teamspace");
+        mTeamspaceLoginTv.setTextSize(12f);
+        mTeamspaceLoginTv.setTypeface(Typeface.DEFAULT_BOLD);
+        mTeamspaceLoginTv.setTextColor(CupertinoUi.INK_PRIMARY);
+        teamspaceBar.addView(mTeamspaceLoginTv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        mBottomOverlayContainer.addView(teamspaceBar);
 
-            mModeTabs[i] = tv;
-            mModeDots[i] = dot;
-
-            tabCol.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    if (mIsRecordingVideo) {
-                        stopVideoRecording();
-                    }
-                    mModel.cameraMode = idx;
-                    if (idx == 2) {
-                        // Attendance mode switches to Clock In watermark automatically
-                        mModel.selectTemplate(mModel.templates.get(2));
-                    } else if (idx == 1 && "21".equals(mModel.activeTemplate.id)) {
-                        mModel.selectTemplate(mModel.templates.get(0));
-                    }
-                    rebuildWatermarkOverlay();
-                    updateModeTabsUI();
-                }
-            });
-            modeRow.addView(tabCol, new LinearLayout.LayoutParams(dp(96), ViewGroup.LayoutParams.WRAP_CONTENT));
-        }
-        modeSection.addView(modeRow);
-
-        // Recording duration pill (recordDurationTv in view_preview_bottom_camera_video_action_global.xml)
-        LinearLayout recTopPill = new LinearLayout(this);
-        mRecordTopPill = recTopPill;
-        recTopPill.setOrientation(LinearLayout.HORIZONTAL);
-        recTopPill.setGravity(Gravity.CENTER);
-        recTopPill.setBackground(roundedRect(0xFFF2F3F5, 14, 0, 0));
-        recTopPill.setPadding(dp(14), dp(4), dp(14), dp(4));
-        recTopPill.setVisibility(View.GONE);
-        LinearLayout.LayoutParams rtpLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28));
-        rtpLp.gravity = Gravity.CENTER;
-        recTopPill.setLayoutParams(rtpLp);
-
-        View recRedDot = new View(this);
-        recRedDot.setBackground(roundedRect(0xFFFF004D, 4, 0, 0));
-        LinearLayout.LayoutParams rrdLp = new LinearLayout.LayoutParams(dp(8), dp(8));
-        rrdLp.gravity = Gravity.CENTER_VERTICAL;
-        rrdLp.setMargins(0, 0, dp(6), 0);
-        recTopPill.addView(recRedDot, rrdLp);
-
-        mRecordDurationTv = new TextView(this);
-        mRecordDurationTv.setText("00:01");
-        mRecordDurationTv.setTextSize(14f);
-        mRecordDurationTv.setTypeface(Typeface.DEFAULT_BOLD);
-        mRecordDurationTv.setTextColor(0xFF222222);
-        mRecordDurationTv.setGravity(Gravity.CENTER);
-        mRecordDurationTv.setIncludeFontPadding(false);
-        recTopPill.addView(mRecordDurationTv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        modeSection.addView(recTopPill);
-
-        root.addView(modeSection);
-
-        // =================================================================================
-        // 4. BOTTOM CAMERA ACTION HOST: layout_preview_global_bottom.xml
-        //    Contains:
-        //    - view_preview_bottom_camera_action_global.xml (Photo / Video idle)
-        //    - view_preview_bottom_camera_action_attend_global.xml (Attendance mode)
-        //    - view_preview_bottom_camera_video_action_global.xml (Video recording active)
-        // =================================================================================
+        // 3B. Cupertino White Camera Action Host (Preview | Shutter | Templates)
         FrameLayout bottomActionHost = new FrameLayout(this);
         mBottomActionHost = bottomActionHost;
-        bottomActionHost.setBackgroundColor(0xFFFFFFFF);
-        bottomActionHost.setMinimumHeight(dp(104));
-        bottomActionHost.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        bottomActionHost.setBackgroundColor(CupertinoUi.BG_WHITE);
+        bottomActionHost.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(96)));
 
-        // 4A. Normal Action Bar (view_preview_bottom_camera_action_global.xml)
+        // Normal Action Bar
         mNormalActionBar = new RelativeLayout(this);
-        mNormalActionBar.setBackgroundColor(0xFFFFFFFF);
-        mNormalActionBar.setPadding(dp(16), dp(4), dp(16), dp(14));
+        mNormalActionBar.setBackgroundColor(CupertinoUi.BG_WHITE);
+        mNormalActionBar.setPadding(dp(24), dp(4), dp(24), dp(4));
         mNormalActionBar.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Center: shootIv (80dp x 80dp, @drawable/cam_shoot)
+        // Center: shootIv (68dp x 68dp Cupertino ring shutter)
         mShootIv = new ImageView(this);
         mShootIv.setId(View.generateViewId());
-        mShootIv.setImageResource(R.drawable.cam_shoot);
+        mShootIv.setImageResource(R.drawable.ic_shutter_photo_white_ring);
         mShootIv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        RelativeLayout.LayoutParams shootLp = new RelativeLayout.LayoutParams(dp(80), dp(80));
+        RelativeLayout.LayoutParams shootLp = new RelativeLayout.LayoutParams(dp(68), dp(68));
         shootLp.addRule(RelativeLayout.CENTER_IN_PARENT);
         mShootIv.setLayoutParams(shootLp);
         mShootIv.setOnClickListener(new View.OnClickListener() {
@@ -771,45 +1051,42 @@ public class MainActivity extends Activity {
         });
         mNormalActionBar.addView(mShootIv);
 
-        // Left: clPreview (36dp thumbnail + "Preview") + clFolder (36dp icon_preview_folder + "Teamspace")
-        LinearLayout leftGroup = new LinearLayout(this);
-        leftGroup.setOrientation(LinearLayout.HORIZONTAL);
-        leftGroup.setGravity(Gravity.CENTER_VERTICAL);
-        RelativeLayout.LayoutParams lgLp = new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lgLp.addRule(RelativeLayout.ALIGN_PARENT_START);
-        lgLp.addRule(RelativeLayout.CENTER_VERTICAL);
-        lgLp.setMarginStart(dp(6));
-        leftGroup.setLayoutParams(lgLp);
-
-        // clPreview
+        // Left: clPreview (36dp squircle thumbnail + crisp #1D1D1F "Preview" text)
         LinearLayout clPreview = new LinearLayout(this);
         clPreview.setOrientation(LinearLayout.VERTICAL);
         clPreview.setGravity(Gravity.CENTER_HORIZONTAL);
-        clPreview.setMinimumWidth(dp(58));
+        clPreview.setMinimumWidth(dp(64));
         clPreview.setPadding(dp(4), dp(2), dp(4), dp(2));
+        RelativeLayout.LayoutParams prvLp = new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        prvLp.addRule(RelativeLayout.ALIGN_PARENT_START);
+        prvLp.addRule(RelativeLayout.CENTER_VERTICAL);
+        prvLp.setMarginStart(dp(12));
+        clPreview.setLayoutParams(prvLp);
 
         mPreviewThumbIv = new ImageView(this);
-        mPreviewThumbIv.setImageResource(R.drawable.gallery_light);
         mPreviewThumbIv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        mPreviewThumbIv.setBackground(roundedRect(0xFFF0F0F0, 6, dp(1), 0xFFDEDEDE));
+        mPreviewThumbIv.setBackground(roundedRect(CupertinoUi.BG_PILL, 10, dp(1), CupertinoUi.BORDER_GRID));
         LinearLayout.LayoutParams ptIvLp = new LinearLayout.LayoutParams(dp(36), dp(36));
         ptIvLp.gravity = Gravity.CENTER_HORIZONTAL;
         clPreview.addView(mPreviewThumbIv, ptIvLp);
 
-        TextView previewTitle = new TextView(this);
-        previewTitle.setText("Preview");
-        previewTitle.setSingleLine(true);
-        previewTitle.setGravity(Gravity.CENTER);
-        previewTitle.setTextSize(12);
-        previewTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        previewTitle.setTextColor(0xFF666666);
-        previewTitle.setPadding(0, dp(3), 0, 0);
+        mPreviewLabelTv = new TextView(this);
+        mPreviewLabelTv.setText("Preview");
+        mPreviewLabelTv.setSingleLine(true);
+        mPreviewLabelTv.setGravity(Gravity.CENTER);
+        mPreviewLabelTv.setTextSize(11.5f);
+        mPreviewLabelTv.setTypeface(Typeface.DEFAULT_BOLD);
+        mPreviewLabelTv.setTextColor(CupertinoUi.INK_PRIMARY);
+        mPreviewLabelTv.setShadowLayer(0f, 0f, 0f, 0);
+        mPreviewLabelTv.setPadding(0, dp(4), 0, 0);
         LinearLayout.LayoutParams ptTvLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ptTvLp.gravity = Gravity.CENTER_HORIZONTAL;
-        clPreview.addView(previewTitle, ptTvLp);
+        clPreview.addView(mPreviewLabelTv, ptTvLp);
         clPreview.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                FirebaseAnalyticsManager.logButtonClick("btn_preview_gallery");
+                FirebaseAnalyticsManager.logScreen("screen_local_preview");
                 OriginalDialogs.showLocalPreviewDialog(MainActivity.this, mModel, new Runnable() {
                     @Override
                     public void run() {
@@ -818,98 +1095,55 @@ public class MainActivity extends Activity {
                 });
             }
         });
-        leftGroup.addView(clPreview, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        mNormalActionBar.addView(clPreview);
 
-        // clFolder (Teamspace)
-        LinearLayout clFolder = new LinearLayout(this);
-        clFolder.setOrientation(LinearLayout.VERTICAL);
-        clFolder.setGravity(Gravity.CENTER_HORIZONTAL);
-        clFolder.setPadding(dp(6), dp(2), dp(6), dp(2));
-
-        FrameLayout folderIconWrap = new FrameLayout(this);
-        ImageView folderImg = new ImageView(this);
-        folderImg.setImageResource(R.drawable.icon_preview_folder);
-        folderImg.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        FrameLayout.LayoutParams fImgLp = new FrameLayout.LayoutParams(dp(36), dp(36));
-        fImgLp.gravity = Gravity.CENTER;
-        folderIconWrap.addView(folderImg, fImgLp);
-
-        View blueNotifyDot = new View(this);
-        blueNotifyDot.setBackground(roundedRect(0xFF0093FF, 5, dp(1), 0xFFFFFFFF));
-        FrameLayout.LayoutParams bnLp = new FrameLayout.LayoutParams(dp(9), dp(9));
-        bnLp.gravity = Gravity.TOP | Gravity.END;
-        folderIconWrap.addView(blueNotifyDot, bnLp);
-        LinearLayout.LayoutParams fWrapLp = new LinearLayout.LayoutParams(dp(40), dp(36));
-        fWrapLp.gravity = Gravity.CENTER_HORIZONTAL;
-        clFolder.addView(folderIconWrap, fWrapLp);
-
-        TextView folderTitle = new TextView(this);
-        folderTitle.setText("Teamspace");
-        folderTitle.setSingleLine(true);
-        folderTitle.setGravity(Gravity.CENTER);
-        folderTitle.setTextSize(12);
-        folderTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        folderTitle.setTextColor(0xFF666666);
-        folderTitle.setPadding(0, dp(3), 0, 0);
-        LinearLayout.LayoutParams fTvLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        fTvLp.gravity = Gravity.CENTER_HORIZONTAL;
-        clFolder.addView(folderTitle, fTvLp);
-        clFolder.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                OriginalDialogs.showTeamspaceDialog(MainActivity.this, mModel, new Runnable() {
-                    @Override
-                    public void run() {
-                        rebuildWatermarkOverlay();
-                    }
-                });
-            }
-        });
-        leftGroup.addView(clFolder, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        mNormalActionBar.addView(leftGroup);
-
-        // Right: clTemplate (ic_watermark_ltr + red dot + "Templates")
+        // Right: clTemplate (@drawable/ic_watermark_white_ltr tinted dark #1D1D1F + Apple red dot + "Templates")
         LinearLayout clTemplate = new LinearLayout(this);
         clTemplate.setOrientation(LinearLayout.VERTICAL);
         clTemplate.setGravity(Gravity.CENTER_HORIZONTAL);
-        clTemplate.setPadding(dp(8), dp(2), dp(8), dp(2));
+        clTemplate.setMinimumWidth(dp(64));
+        clTemplate.setPadding(dp(4), dp(2), dp(4), dp(2));
         RelativeLayout.LayoutParams tmplLp = new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tmplLp.addRule(RelativeLayout.ALIGN_PARENT_END);
         tmplLp.addRule(RelativeLayout.CENTER_VERTICAL);
-        tmplLp.setMarginEnd(dp(20));
+        tmplLp.setMarginEnd(dp(12));
         clTemplate.setLayoutParams(tmplLp);
 
         FrameLayout wmIconWrap = new FrameLayout(this);
         ImageView wmImg = new ImageView(this);
-        wmImg.setImageResource(R.drawable.ic_watermark_ltr);
+        wmImg.setImageResource(R.drawable.ic_watermark_white_ltr);
+        wmImg.setColorFilter(CupertinoUi.INK_PRIMARY);
         wmImg.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        FrameLayout.LayoutParams wmImgLp = new FrameLayout.LayoutParams(dp(36), dp(36));
+        FrameLayout.LayoutParams wmImgLp = new FrameLayout.LayoutParams(dp(32), dp(32));
         wmImgLp.gravity = Gravity.CENTER;
         wmIconWrap.addView(wmImg, wmImgLp);
 
         View redDot = new View(this);
-        redDot.setBackground(roundedRect(0xFFFF004D, 5, dp(1), 0xFFFFFFFF));
-        FrameLayout.LayoutParams rdLp = new FrameLayout.LayoutParams(dp(9), dp(9));
+        redDot.setBackground(roundedRect(CupertinoUi.RED, 4, 0, 0));
+        FrameLayout.LayoutParams rdLp = new FrameLayout.LayoutParams(dp(7), dp(7));
         rdLp.gravity = Gravity.TOP | Gravity.END;
         wmIconWrap.addView(redDot, rdLp);
-        LinearLayout.LayoutParams wmWrapLp = new LinearLayout.LayoutParams(dp(40), dp(36));
+        LinearLayout.LayoutParams wmWrapLp = new LinearLayout.LayoutParams(dp(38), dp(34));
         wmWrapLp.gravity = Gravity.CENTER_HORIZONTAL;
         clTemplate.addView(wmIconWrap, wmWrapLp);
 
-        TextView wmTv = new TextView(this);
-        wmTv.setText("Templates");
-        wmTv.setSingleLine(true);
-        wmTv.setGravity(Gravity.CENTER);
-        wmTv.setTextSize(12);
-        wmTv.setTypeface(Typeface.DEFAULT_BOLD);
-        wmTv.setTextColor(0xFF666666);
-        wmTv.setPadding(0, dp(3), 0, 0);
+        mTemplatesLabelTv = new TextView(this);
+        mTemplatesLabelTv.setText("Templates");
+        mTemplatesLabelTv.setSingleLine(true);
+        mTemplatesLabelTv.setGravity(Gravity.CENTER);
+        mTemplatesLabelTv.setTextSize(11.5f);
+        mTemplatesLabelTv.setTypeface(Typeface.DEFAULT_BOLD);
+        mTemplatesLabelTv.setTextColor(CupertinoUi.INK_PRIMARY);
+        mTemplatesLabelTv.setShadowLayer(0f, 0f, 0f, 0);
+        mTemplatesLabelTv.setPadding(0, dp(4), 0, 0);
         LinearLayout.LayoutParams wmTvLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         wmTvLp.gravity = Gravity.CENTER_HORIZONTAL;
-        clTemplate.addView(wmTv, wmTvLp);
+        clTemplate.addView(mTemplatesLabelTv, wmTvLp);
         clTemplate.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                FirebaseAnalyticsManager.logButtonClick("btn_watermark_templates");
+                FirebaseAnalyticsManager.logScreen("screen_watermark_templates");
                 OriginalDialogs.showTemplatesSheet(MainActivity.this, mModel, new Runnable() {
                     @Override
                     public void run() {
@@ -921,41 +1155,40 @@ public class MainActivity extends Activity {
         mNormalActionBar.addView(clTemplate);
         bottomActionHost.addView(mNormalActionBar);
 
-        // 4B. Attendance Action Bar (view_preview_bottom_camera_action_attend_global.xml)
+        // Attendance Action Bar (Cupertino Light dock)
         mAttendActionBar = new LinearLayout(this);
         mAttendActionBar.setOrientation(LinearLayout.VERTICAL);
         mAttendActionBar.setGravity(Gravity.CENTER);
-        mAttendActionBar.setBackgroundColor(0xFFFFFFFF);
-        mAttendActionBar.setPadding(dp(16), dp(2), dp(16), dp(10));
+        mAttendActionBar.setBackgroundColor(CupertinoUi.BG_WHITE);
+        mAttendActionBar.setPadding(dp(16), dp(2), dp(16), dp(4));
         mAttendActionBar.setVisibility(View.GONE);
         mAttendActionBar.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Top Work Status Row (dot + tvWorkStatus)
         LinearLayout statusRow = new LinearLayout(this);
         statusRow.setOrientation(LinearLayout.HORIZONTAL);
         statusRow.setGravity(Gravity.CENTER);
         mWorkStatusDot = new View(this);
-        mWorkStatusDot.setBackground(roundedRect(0xFFB5B5B8, 4, 0, 0));
+        mWorkStatusDot.setBackground(roundedRect(0xFFA1A1AA, 4, 0, 0));
         LinearLayout.LayoutParams wsDotLp = new LinearLayout.LayoutParams(dp(8), dp(8));
         wsDotLp.setMargins(0, 0, dp(5), 0);
         statusRow.addView(mWorkStatusDot, wsDotLp);
 
         mWorkStatusTv = new TextView(this);
         mWorkStatusTv.setText("Off Work");
-        mWorkStatusTv.setTextSize(12);
-        mWorkStatusTv.setTextColor(0xFF444444);
+        mWorkStatusTv.setTextSize(11.5f);
+        mWorkStatusTv.setTypeface(Typeface.DEFAULT_BOLD);
+        mWorkStatusTv.setTextColor(CupertinoUi.INK_PRIMARY);
+        mWorkStatusTv.setShadowLayer(0f, 0f, 0f, 0);
         statusRow.addView(mWorkStatusTv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         mAttendActionBar.addView(statusRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Bottom Attendance Row: Left Timesheet | Center Clock In Pill | Right Start Break
         LinearLayout attendBottomRow = new LinearLayout(this);
         attendBottomRow.setOrientation(LinearLayout.HORIZONTAL);
         attendBottomRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams abLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64));
-        abLp.setMargins(0, dp(6), 0, 0);
+        LinearLayout.LayoutParams abLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(58));
+        abLp.setMargins(0, dp(4), 0, 0);
         attendBottomRow.setLayoutParams(abLp);
 
-        // Left: clTimeSheet (width 68dp)
         LinearLayout clTimeSheet = new LinearLayout(this);
         clTimeSheet.setOrientation(LinearLayout.VERTICAL);
         clTimeSheet.setGravity(Gravity.CENTER);
@@ -964,16 +1197,17 @@ public class MainActivity extends Activity {
         ImageView tsIv = new ImageView(this);
         tsIv.setImageResource(R.drawable.attendance_timesheet_calendar);
         tsIv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        LinearLayout.LayoutParams tsIvLp = new LinearLayout.LayoutParams(dp(36), dp(36));
+        LinearLayout.LayoutParams tsIvLp = new LinearLayout.LayoutParams(dp(30), dp(30));
         tsIvLp.gravity = Gravity.CENTER_HORIZONTAL;
         clTimeSheet.addView(tsIv, tsIvLp);
 
         TextView tsTv = new TextView(this);
         tsTv.setText("Timesheet");
         tsTv.setGravity(Gravity.CENTER);
-        tsTv.setTextSize(12);
+        tsTv.setTextSize(11.5f);
         tsTv.setTypeface(Typeface.DEFAULT_BOLD);
-        tsTv.setTextColor(0xFF666666);
+        tsTv.setTextColor(CupertinoUi.INK_PRIMARY);
+        tsTv.setShadowLayer(0f, 0f, 0f, 0);
         tsTv.setSingleLine(true);
         LinearLayout.LayoutParams tsTvLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tsTvLp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -981,6 +1215,8 @@ public class MainActivity extends Activity {
         clTimeSheet.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                FirebaseAnalyticsManager.logButtonClick("btn_timesheet");
+                FirebaseAnalyticsManager.logScreen("screen_timesheet");
                 OriginalDialogs.showTeamspaceDialog(MainActivity.this, mModel, new Runnable() {
                     @Override
                     public void run() {
@@ -991,32 +1227,32 @@ public class MainActivity extends Activity {
         });
         attendBottomRow.addView(clTimeSheet);
 
-        // Center: clAttendClock (#0070F4 pill height 58dp, radius 29dp)
         LinearLayout clAttendClock = new LinearLayout(this);
         clAttendClock.setOrientation(LinearLayout.HORIZONTAL);
         clAttendClock.setGravity(Gravity.CENTER);
-        clAttendClock.setBackground(roundedRect(0xFF0070F4, 30, 0, 0));
-        LinearLayout.LayoutParams acBtnLp = new LinearLayout.LayoutParams(0, dp(58), 1f);
-        acBtnLp.setMargins(dp(16), 0, dp(16), 0);
+        clAttendClock.setBackground(roundedRect(CupertinoUi.BRAND, 25, 0, 0));
+        LinearLayout.LayoutParams acBtnLp = new LinearLayout.LayoutParams(0, dp(50), 1f);
+        acBtnLp.setMargins(dp(12), 0, dp(12), 0);
         clAttendClock.setLayoutParams(acBtnLp);
 
         ImageView camIcon = new ImageView(this);
         camIcon.setImageResource(R.drawable.tool_border_takephoto);
-        camIcon.setColorFilter(0xFFFFFFFF);
-        LinearLayout.LayoutParams ciLp = new LinearLayout.LayoutParams(dp(24), dp(24));
+        camIcon.setColorFilter(CupertinoUi.BG_WHITE);
+        LinearLayout.LayoutParams ciLp = new LinearLayout.LayoutParams(dp(20), dp(20));
         ciLp.setMargins(0, 0, dp(6), 0);
         clAttendClock.addView(camIcon, ciLp);
 
         mClockTypeTv = new TextView(this);
         mClockTypeTv.setText("Clock In");
-        mClockTypeTv.setTextSize(22);
+        mClockTypeTv.setTextSize(16f);
         mClockTypeTv.setTypeface(Typeface.DEFAULT_BOLD);
-        mClockTypeTv.setTextColor(0xFFFFFFFF);
+        mClockTypeTv.setTextColor(CupertinoUi.BG_WHITE);
         mClockTypeTv.setSingleLine(true);
         clAttendClock.addView(mClockTypeTv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         clAttendClock.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                FirebaseAnalyticsManager.logButtonClick("btn_attendance_clock", "status", mClockTypeTv != null ? mClockTypeTv.getText().toString() : "");
                 onShutterButtonClicked();
                 mIsWorkingState = !mIsWorkingState;
                 updateAttendanceStatusUI();
@@ -1024,19 +1260,19 @@ public class MainActivity extends Activity {
         });
         attendBottomRow.addView(clAttendClock);
 
-        // Right: tvStartBreak (width 68dp, height 56dp, #F0F0F0 radius 8dp)
         mStartBreakTv = new TextView(this);
         mStartBreakTv.setText("Start Break");
-        mStartBreakTv.setTextSize(12);
+        mStartBreakTv.setTextSize(11.5f);
         mStartBreakTv.setTypeface(Typeface.DEFAULT_BOLD);
-        mStartBreakTv.setTextColor(0xFF222222);
+        mStartBreakTv.setTextColor(CupertinoUi.INK_PRIMARY);
         mStartBreakTv.setGravity(Gravity.CENTER);
-        mStartBreakTv.setBackground(roundedRect(0xFFF0F0F0, 8, 0, 0));
+        mStartBreakTv.setBackground(roundedRect(CupertinoUi.BG_IOS_GROUP, 10, dp(1), CupertinoUi.BORDER_EMPHASIZED));
         mStartBreakTv.setPadding(dp(4), dp(4), dp(4), dp(4));
-        mStartBreakTv.setLayoutParams(new LinearLayout.LayoutParams(dp(68), dp(56)));
+        mStartBreakTv.setLayoutParams(new LinearLayout.LayoutParams(dp(74), dp(46)));
         mStartBreakTv.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                FirebaseAnalyticsManager.logButtonClick("btn_start_break");
                 if ("Start Break".equals(mModel.customTitle)) {
                     mModel.customTitle = "End Break";
                     mStartBreakTv.setText("Clock Out");
@@ -1059,17 +1295,18 @@ public class MainActivity extends Activity {
         mAttendActionBar.addView(attendBottomRow);
         bottomActionHost.addView(mAttendActionBar);
 
-        // 4C. Video Recording Action Bar (1:1 view_preview_bottom_camera_video_action_global.xml)
+        // Video Recording Action Bar (Cupertino Light dock with dark circular control badges)
         mVideoRecordingActionBar = new RelativeLayout(this);
-        mVideoRecordingActionBar.setBackgroundColor(0xFFFFFFFF);
-        mVideoRecordingActionBar.setPadding(dp(16), dp(4), dp(16), dp(14));
+        mVideoRecordingActionBar.setBackgroundColor(CupertinoUi.BG_WHITE);
+        mVideoRecordingActionBar.setPadding(dp(16), dp(4), dp(16), dp(4));
         mVideoRecordingActionBar.setVisibility(View.GONE);
         mVideoRecordingActionBar.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Left: recordVideoSwitchCamCtrl (44dp x 44dp, @drawable/ico_video_recording_cam_switch)
         ImageView switchCamDuringVideoIv = new ImageView(this);
         switchCamDuringVideoIv.setImageResource(R.drawable.ico_video_recording_cam_switch);
         switchCamDuringVideoIv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        switchCamDuringVideoIv.setBackground(roundedRect(CupertinoUi.INK_PRIMARY, 22, 0, 0));
+        switchCamDuringVideoIv.setPadding(dp(8), dp(8), dp(8), dp(8));
         RelativeLayout.LayoutParams scvLp = new RelativeLayout.LayoutParams(dp(44), dp(44));
         scvLp.addRule(RelativeLayout.ALIGN_PARENT_START);
         scvLp.addRule(RelativeLayout.CENTER_VERTICAL);
@@ -1085,11 +1322,10 @@ public class MainActivity extends Activity {
         });
         mVideoRecordingActionBar.addView(switchCamDuringVideoIv);
 
-        // Center: recordIv (80dp x 80dp, @drawable/cam_shooting, exact same center position as mShootIv)
         ImageView stopIv = new ImageView(this);
         stopIv.setImageResource(R.drawable.cam_shooting);
         stopIv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        RelativeLayout.LayoutParams swLp = new RelativeLayout.LayoutParams(dp(80), dp(80));
+        RelativeLayout.LayoutParams swLp = new RelativeLayout.LayoutParams(dp(68), dp(68));
         swLp.addRule(RelativeLayout.CENTER_IN_PARENT);
         stopIv.setLayoutParams(swLp);
         stopIv.setOnClickListener(new View.OnClickListener() {
@@ -1100,10 +1336,11 @@ public class MainActivity extends Activity {
         });
         mVideoRecordingActionBar.addView(stopIv);
 
-        // Right: snapshot-while-recording button (44dp x 44dp, @drawable/cam_shoot)
         ImageView snapDuringVideoIv = new ImageView(this);
-        snapDuringVideoIv.setImageResource(R.drawable.cam_shoot);
+        snapDuringVideoIv.setImageResource(R.drawable.ic_video_snap_white);
         snapDuringVideoIv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        snapDuringVideoIv.setBackground(roundedRect(CupertinoUi.INK_PRIMARY, 22, 0, 0));
+        snapDuringVideoIv.setPadding(dp(8), dp(8), dp(8), dp(8));
         RelativeLayout.LayoutParams sdvLp = new RelativeLayout.LayoutParams(dp(44), dp(44));
         sdvLp.addRule(RelativeLayout.ALIGN_PARENT_END);
         sdvLp.addRule(RelativeLayout.CENTER_VERTICAL);
@@ -1118,7 +1355,132 @@ public class MainActivity extends Activity {
         mVideoRecordingActionBar.addView(snapDuringVideoIv);
         bottomActionHost.addView(mVideoRecordingActionBar);
 
-        root.addView(bottomActionHost);
+        mBottomOverlayContainer.addView(bottomActionHost);
+
+        // 3C. Bottom Mode Tabs (Reports | Video | Photo | Clock | Checklist on clean white surface)
+        LinearLayout modeSection = new LinearLayout(this);
+        modeSection.setOrientation(LinearLayout.VERTICAL);
+        modeSection.setGravity(Gravity.CENTER);
+        modeSection.setBackgroundColor(CupertinoUi.BG_WHITE);
+        modeSection.setMinimumHeight(dp(42));
+        modeSection.setPadding(0, 0, 0, dp(6));
+        modeSection.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        View modeDivider = new View(this);
+        modeDivider.setBackgroundColor(CupertinoUi.BG_COOL);
+        modeSection.addView(modeDivider, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+
+        LinearLayout modeRow = new LinearLayout(this);
+        mModeRow = modeRow;
+        modeRow.setOrientation(LinearLayout.HORIZONTAL);
+        modeRow.setGravity(Gravity.CENTER);
+        modeRow.setPadding(0, dp(4), 0, 0);
+        modeRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        String[] modes = new String[]{"Reports", "Video", "Photo", "Clock", "Checklist"};
+        for (int i = 0; i < 5; i++) {
+            final int tabIdx = i;
+            LinearLayout tabCol = new LinearLayout(this);
+            tabCol.setOrientation(LinearLayout.VERTICAL);
+            tabCol.setGravity(Gravity.CENTER_HORIZONTAL);
+            tabCol.setPadding(dp(2), dp(2), dp(2), dp(2));
+
+            TextView tv = new TextView(this);
+            tv.setText(modes[i]);
+            tv.setSingleLine(true);
+            tv.setIncludeFontPadding(false);
+            tv.setGravity(Gravity.CENTER);
+            tv.setTextSize(12.5f);
+            tv.setShadowLayer(0f, 0f, 0f, 0);
+            LinearLayout.LayoutParams tvLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tvLp.gravity = Gravity.CENTER_HORIZONTAL;
+            tabCol.addView(tv, tvLp);
+
+            View dot = new View(this);
+            dot.setBackground(roundedRect(CupertinoUi.GOLD, 2f, 0, 0));
+            LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(20), dp(3));
+            dotLp.gravity = Gravity.CENTER_HORIZONTAL;
+            dotLp.setMargins(0, dp(4), 0, 0);
+            dot.setLayoutParams(dotLp);
+            tabCol.addView(dot);
+
+            mModeTabs[i] = tv;
+            mModeDots[i] = dot;
+
+            tabCol.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    FirebaseAnalyticsManager.logButtonClick("btn_tab_mode", "mode", modes[tabIdx]);
+                    FirebaseAnalyticsManager.logScreen("screen_mode_" + modes[tabIdx].toLowerCase());
+                    if (tabIdx == 0) {
+                        OriginalDialogs.showBatchExportHubDialog(MainActivity.this, mModel);
+                        return;
+                    }
+                    if (tabIdx == 4) {
+                        OriginalDialogs.showProjectChecklistDialog(MainActivity.this, mModel);
+                        return;
+                    }
+                    if (mIsRecordingVideo) {
+                        stopVideoRecording();
+                    }
+                    int newCamMode = tabIdx - 1; // 1->0 (Video), 2->1 (Photo), 3->2 (Clock/Attendance)
+                    mBackNavController.recordModeTransition(mModel.cameraMode, newCamMode);
+                    mModel.cameraMode = newCamMode;
+                    if (newCamMode == 2) {
+                        mModel.selectTemplate(mModel.templates.get(1)); // Clock in (index 1 in 42 templates)
+                        if (!mModel.hasShownTimeTrackIntro) {
+                            mModel.hasShownTimeTrackIntro = true;
+                            mModel.saveState(MainActivity.this);
+                            OriginalDialogs.showTimeTrackFeatureSheet(MainActivity.this, mModel, null);
+                        }
+                    } else if (newCamMode == 1 && "21".equals(mModel.activeTemplate.id)) {
+                        mModel.selectTemplate(mModel.templates.get(0));
+                    }
+                    rebuildWatermarkOverlay();
+                    updateModeTabsUI();
+                }
+            });
+            modeRow.addView(tabCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        modeSection.addView(modeRow);
+
+        // Recording duration pill when video recording is active (Cupertino white pill)
+        LinearLayout recTopPill = new LinearLayout(this);
+        mRecordTopPill = recTopPill;
+        recTopPill.setOrientation(LinearLayout.HORIZONTAL);
+        recTopPill.setGravity(Gravity.CENTER);
+        recTopPill.setBackground(roundedRect(CupertinoUi.BG_WHITE, 16, dp(1), CupertinoUi.BORDER_ROAD));
+        recTopPill.setPadding(dp(14), dp(4), dp(14), dp(4));
+        recTopPill.setVisibility(View.GONE);
+        LinearLayout.LayoutParams rtpLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28));
+        rtpLp.gravity = Gravity.CENTER;
+        rtpLp.setMargins(0, dp(4), 0, 0);
+        recTopPill.setLayoutParams(rtpLp);
+
+        View recRedDot = new View(this);
+        recRedDot.setBackground(roundedRect(CupertinoUi.DANGER, 4, 0, 0));
+        LinearLayout.LayoutParams rrdLp = new LinearLayout.LayoutParams(dp(8), dp(8));
+        rrdLp.gravity = Gravity.CENTER_VERTICAL;
+        rrdLp.setMargins(0, 0, dp(6), 0);
+        recTopPill.addView(recRedDot, rrdLp);
+
+        mRecordDurationTv = new TextView(this);
+        mRecordDurationTv.setText("00:01");
+        mRecordDurationTv.setTextSize(13.5f);
+        mRecordDurationTv.setTypeface(Typeface.DEFAULT_BOLD);
+        mRecordDurationTv.setTextColor(CupertinoUi.INK_PRIMARY);
+        mRecordDurationTv.setGravity(Gravity.CENTER);
+        mRecordDurationTv.setIncludeFontPadding(false);
+        recTopPill.addView(mRecordDurationTv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        modeSection.addView(recTopPill);
+
+        mBottomOverlayContainer.addView(modeSection);
+        root.addView(centerHost);
+        root.addView(mBottomOverlayContainer);
+
+        // Adaptive banner anchored cleanly BELOW bottom menu bar with AdMob-safe blue separator
+        View adMobBanner = AdsManager.createBannerAdView(this);
+        root.addView(adMobBanner);
 
         root.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override
@@ -1152,14 +1514,14 @@ public class MainActivity extends Activity {
         if (mWorkStatusDot == null || mWorkStatusTv == null || mClockTypeTv == null) return;
         if (mIsWorkingState) {
             mWorkStatusDot.setBackground(roundedRect(0xFF10B981, 4, 0, 0));
-            mWorkStatusTv.setText("Working");
+            mWorkStatusTv.setText(I18n.tr(mModel, "working"));
             mModel.customTitle = "Clock Out";
-            mClockTypeTv.setText("Clock Out");
+            mClockTypeTv.setText(I18n.tr(mModel, "clock_out"));
         } else {
             mWorkStatusDot.setBackground(roundedRect(0xFFB5B5B8, 4, 0, 0));
-            mWorkStatusTv.setText("Off Work");
+            mWorkStatusTv.setText(I18n.tr(mModel, "off_work"));
             mModel.customTitle = "Clock In";
-            mClockTypeTv.setText("Clock In");
+            mClockTypeTv.setText(I18n.tr(mModel, "clock_in"));
         }
         rebuildWatermarkOverlay();
     }
@@ -1168,68 +1530,375 @@ public class MainActivity extends Activity {
     // 1:1 AUTHENTIC WATERMARK OVERLAY BUILDER MATCHING DECOMPILED XML LAYOUTS
     // (100% Uncut Content, Multi-Line Wrapping, & Smart Viewfinder Auto-Fit)
     // =========================================================================================
+    private boolean mWatermarkLiftedForSheet = false;
+    private float mStampDragOffsetX = 0f;
+    private float mStampDragOffsetY = 0f;
+    private int mLastStampPositionIndex = -1;
+    private String mLastTemplateIdForDrag = "";
+
+    public void setWatermarkPreviewLift(boolean lift) {
+        mWatermarkLiftedForSheet = lift;
+        applySafeStampScaleAndPivot();
+    }
+
     private void rebuildWatermarkOverlay() {
         if (mWatermarkCardContainer == null) return;
+        String currentTmplId = (mModel.activeTemplate != null) ? mModel.activeTemplate.id : "34";
+        if (mLastStampPositionIndex != -1 && mLastStampPositionIndex != mModel.stampPositionIndex) {
+            mStampDragOffsetX = 0f;
+            mStampDragOffsetY = 0f;
+        }
+        mLastStampPositionIndex = mModel.stampPositionIndex;
+        mLastTemplateIdForDrag = currentTmplId;
+
         mWatermarkCardContainer.removeAllViews();
-        mWatermarkCardContainer.setTranslationX(0f);
-        mWatermarkCardContainer.setTranslationY(0f);
+        mWatermarkCardContainer.setRotation(0f);
         mWatermarkCardContainer.setBackground(null);
         mLiveBigClockTv = null;
         mLiveDateTv = null;
         mLiveWeatherTv = null;
+        mActiveStampMapWidget = null;
+        mActiveStampQrWidget = null;
         mDatePattern = "dd MMM yyyy";
 
-        // Apply user-selected Stamp Position (0=Bottom-Left, 1=Bottom-Right, 2=Top-Left, 3=Top-Right)
+        // Apply user-selected Stamp Position (0=Bottom-Left flush above dock, 1=Bottom-Right, 2=Top-Left, 3=Top-Right)
+        int bottomSafeMargin = dp(4);
         FrameLayout.LayoutParams wmLp = (FrameLayout.LayoutParams) mWatermarkCardContainer.getLayoutParams();
         if (wmLp != null) {
             if (mModel.stampPositionIndex == 1) {
                 wmLp.gravity = Gravity.BOTTOM | Gravity.END;
-                wmLp.setMargins(dp(10), dp(10), dp(42), dp(12));
+                wmLp.setMargins(dp(6), dp(6), dp(6), bottomSafeMargin);
             } else if (mModel.stampPositionIndex == 2) {
                 wmLp.gravity = Gravity.TOP | Gravity.START;
-                wmLp.setMargins(dp(10), dp(12), dp(42), dp(10));
+                wmLp.setMargins(dp(6), dp(8), dp(6), dp(6));
             } else if (mModel.stampPositionIndex == 3) {
                 wmLp.gravity = Gravity.TOP | Gravity.END;
-                wmLp.setMargins(dp(10), dp(12), dp(42), dp(10));
+                wmLp.setMargins(dp(6), dp(8), dp(6), dp(6));
             } else {
                 wmLp.gravity = Gravity.BOTTOM | Gravity.START;
-                wmLp.setMargins(dp(10), dp(10), dp(42), dp(12));
+                wmLp.setMargins(dp(6), dp(6), dp(6), bottomSafeMargin);
             }
             mWatermarkCardContainer.setLayoutParams(wmLp);
+        }
+
+        if (mZoomCol != null) {
+            FrameLayout.LayoutParams zLp = (FrameLayout.LayoutParams) mZoomCol.getLayoutParams();
+            if (zLp != null) {
+                zLp.setMargins(0, 0, dp(10), dp(44));
+                mZoomCol.setLayoutParams(zLp);
+            }
         }
 
         mAntiCodeVerticalTv.setVisibility(mModel.showPhotoCode ? View.VISIBLE : View.GONE);
         mAntiCodeVerticalTv.setText("Photo Code: " + mModel.currentPhotoCode);
         if (mPhotoByBadgeContainer != null) {
             mPhotoByBadgeContainer.setVisibility(mModel.showTimeNowLogo ? View.VISIBLE : View.GONE);
+            mPhotoByBadgeContainer.setTranslationX(0f);
+            mPhotoByBadgeContainer.setTranslationY(0f);
+            mPhotoByBadgeContainer.setRotation(0f);
             FrameLayout.LayoutParams pbLp = (FrameLayout.LayoutParams) mPhotoByBadgeContainer.getLayoutParams();
             if (pbLp != null) {
                 pbLp.gravity = (mModel.stampPositionIndex == 1)
                         ? (Gravity.BOTTOM | Gravity.START)
                         : (Gravity.BOTTOM | Gravity.END);
-                pbLp.setMargins(dp(10), dp(10), dp(10), dp(10));
+                pbLp.setMargins(dp(6), dp(6), dp(6), bottomSafeMargin);
                 mPhotoByBadgeContainer.setLayoutParams(pbLp);
             }
         }
         if (mPlusTv != null && mLayoutPlus != null) {
-            mPlusTv.setText(mModel.isVipPlus ? " VIP" : " Plus");
-            mLayoutPlus.setBackground(roundedRect(mModel.isVipPlus ? 0xFF7A6EFF : 0xFF282828, 12, 0, 0));
+            mPlusTv.setText(" " + I18n.tr(mModel, "Plus"));
+            mLayoutPlus.setBackground(roundedRect(CupertinoUi.BRAND, 16, 0, 0));
         }
 
         WatermarkModel.TemplateInfo tmpl = mModel.activeTemplate;
         String id = (tmpl != null) ? tmpl.id : "34";
+        String baseId = (tmpl != null && tmpl.baseId != null && !tmpl.baseId.isEmpty()) ? tmpl.baseId : id;
 
-        if ("21".equals(id)) {
+        // Top-left 94dp x 94dp Google Maps square (matching Image 1 e185d6c6... on Clock In & vertical templates)
+        boolean hasDedicatedInlineMap = "map01".equals(id) || "110".equals(id) || id.startsWith("gps_");
+        if (mTopLeftMapWidget != null) {
+            if (mModel.showMap && !hasDedicatedInlineMap) {
+                mTopLeftMapWidget.setVisibility(View.VISIBLE);
+                FrameLayout.LayoutParams tlmLp = (FrameLayout.LayoutParams) mTopLeftMapWidget.getLayoutParams();
+                if (tlmLp != null) {
+                    tlmLp.gravity = (mModel.stampPositionIndex == 2)
+                            ? (Gravity.TOP | Gravity.END)
+                            : (Gravity.TOP | Gravity.START);
+                    tlmLp.setMargins(dp(10), dp(10), dp(10), dp(10));
+                    mTopLeftMapWidget.setLayoutParams(tlmLp);
+                }
+                OriginalDialogs.ensureLiveMapTileLoaded(this, mModel, new Runnable() {
+                    @Override
+                    public void run() {
+                        if (mTopLeftMapWidget != null) mTopLeftMapWidget.invalidate();
+                        if (mWatermarkCardContainer != null) mWatermarkCardContainer.invalidate();
+                    }
+                });
+                mTopLeftMapWidget.invalidate();
+            } else {
+                mTopLeftMapWidget.setVisibility(View.GONE);
+            }
+        }
+
+        if (id.startsWith("gps_")) {
+            // ---------------------------------------------------------------------------------
+            // 9 GPS PHOTO TEMPLATES INTEGRATED INTO TIME NOW'S COMMON TRANSPARENT TEMPLATE
+            // Transparent background, same Bebas/Sans font, white shadow text & gold/green accent
+            // as Time Now (Time&Location / GPS Map Stamp), zero text bunching!
+            // ---------------------------------------------------------------------------------
+            mDatePattern = "dd MMM yyyy";
+            boolean hasCompassWidget = "gps_compass".equals(id) && mModel.showCompass;
+            boolean hasQrWidget = mModel.showQrCode;
+            boolean hasMapWidget = mModel.showMap;
+            boolean hasSideWidget = hasCompassWidget || hasQrWidget || hasMapWidget;
+            int maxAddrW = hasSideWidget ? 186 : 248;
+            int mainTxtCol = mModel.getStampTextColor(0xFFFFFFFF);
+            int mainShadowCol = mModel.getStampShadowColor(mainTxtCol);
+
+            LinearLayout outerRow = createHorizontalStampLayout();
+            outerRow.setGravity(Gravity.BOTTOM);
+            outerRow.setBackgroundColor(0x00000000);
+            outerRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            LinearLayout leftBlock = createVerticalStampLayout();
+            leftBlock.setBackgroundColor(0x00000000);
+            leftBlock.setMinimumWidth(dp(maxAddrW));
+            leftBlock.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            appendOptionalBrandLogoHeader(leftBlock);
+
+            if ("gps_reporting".equals(id) || "gps_delivery_proof".equals(id)
+                    || "gps_site_inspection".equals(id) || "gps_field_report".equals(id)
+                    || (mModel.showTitle && mModel.customTitle != null && !mModel.customTitle.trim().isEmpty())) {
+                String defaultPill = "gps_delivery_proof".equals(id) ? "✓ Delivery Proof"
+                        : ("gps_site_inspection".equals(id) ? "Site Inspection"
+                        : ("gps_field_report".equals(id) ? "Field Report"
+                        : ("gps_reporting".equals(id) ? "✓ Check in" : "")));
+                String pillTitle = (mModel.customTitle != null && !mModel.customTitle.trim().isEmpty()
+                        && !mModel.customTitle.contains("🇻🇳")) ? mModel.customTitle.trim() : defaultPill;
+                if (mModel.showTitle && !pillTitle.isEmpty()) {
+                    TextView badge = new TextView(this);
+                    badge.setTypeface(Typeface.DEFAULT_BOLD);
+                    badge.setTextColor(mModel.getBadgeTextColor(mModel.customAccentColor));
+                    badge.setBackground(roundedRect(mModel.customAccentColor, 4, 0, 0));
+                    badge.setPadding(dp(8), dp(2), dp(8), dp(2));
+                    configureAutoFitText(badge, pillTitle, 12.5f, 9f, maxAddrW);
+                    LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    bLp.setMargins(0, 0, 0, dp(4));
+                    leftBlock.addView(badge, bLp);
+                }
+            }
+
+            if (mModel.showTime) {
+                LinearLayout middleRow = createHorizontalStampLayout();
+                middleRow.setGravity(Gravity.CENTER_VERTICAL);
+                middleRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                mLiveBigClockTv = new TextView(this);
+                mLiveBigClockTv.setTextSize(hasSideWidget ? 26 : 34);
+                mLiveBigClockTv.setSingleLine(true);
+                mLiveBigClockTv.setTypeface(mFontBebas, Typeface.BOLD);
+                mLiveBigClockTv.setTextColor(mainTxtCol);
+                mLiveBigClockTv.setShadowLayer(4f, 0f, 1.5f, mainShadowCol);
+                mLiveBigClockTv.setIncludeFontPadding(false);
+                middleRow.addView(mLiveBigClockTv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                View blockBar = new View(this);
+                blockBar.setBackground(roundedRect(mModel.customAccentColor, 1.5f, 0, 0));
+                LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(3), dp(30));
+                barLp.setMargins(dp(6), 0, dp(6), 0);
+                middleRow.addView(blockBar, barLp);
+
+                LinearLayout dateCol = createVerticalStampLayout();
+                dateCol.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                int maxDateColW = hasSideWidget ? 96 : 140;
+                mLiveDateTv = new TextView(this);
+                mLiveDateTv.setTextSize(hasSideWidget ? 11.5f : 13f);
+                mLiveDateTv.setSingleLine(false);
+                mLiveDateTv.setMaxWidth(dp(maxDateColW));
+                mLiveDateTv.setTypeface(Typeface.DEFAULT_BOLD);
+                mLiveDateTv.setTextColor(mainTxtCol);
+                mLiveDateTv.setShadowLayer(3f, 0f, 1f, mainShadowCol);
+                dateCol.addView(mLiveDateTv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                mLiveWeatherTv = new TextView(this);
+                mLiveWeatherTv.setTextSize(hasSideWidget ? 10.5f : 12f);
+                mLiveWeatherTv.setSingleLine(false);
+                mLiveWeatherTv.setMaxWidth(dp(maxDateColW));
+                mLiveWeatherTv.setTextColor(mainTxtCol);
+                mLiveWeatherTv.setShadowLayer(3f, 0f, 1f, mainShadowCol);
+                dateCol.addView(mLiveWeatherTv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                middleRow.addView(dateCol, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                leftBlock.addView(middleRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+
+            // Place Title with Flag (e.g. "Cầu Giấy, Hà Nội 🇻🇳") in Time Now bold white shadow text
+            TextView placeTv = createShadowText(mModel.getGpsPhotoPlaceTitle(), 13.5f, true, maxAddrW);
+            placeTv.setPadding(0, dp(3), 0, 0);
+            leftBlock.addView(placeTv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            if (mModel.showAddress) {
+                TextView addrTv = createShadowText(mModel.addressLine, hasSideWidget ? 12.5f : 13f, false, maxAddrW);
+                addrTv.setPadding(0, dp(2), 0, 0);
+                leftBlock.addView(addrTv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+
+            appendOptionalGeoAndNoteLines(leftBlock, maxAddrW);
+            appendTimeNowVerifiedFooter(leftBlock);
+            outerRow.addView(leftBlock, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            if (hasSideWidget) {
+                LinearLayout sideCol = createVerticalStampLayout();
+                sideCol.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+                LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                scLp.setMargins(dp(8), 0, 0, 0);
+                sideCol.setLayoutParams(scLp);
+
+                if (hasCompassWidget) {
+                    View dialView = OriginalDialogs.createGeoStampCompassDialView(this, 56, mModel.compassLine);
+                    LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(dp(56), dp(56));
+                    if (hasMapWidget || hasQrWidget) dLp.setMargins(0, 0, 0, dp(4));
+                    sideCol.addView(dialView, dLp);
+                }
+                if (hasMapWidget) {
+                    View mapCard = createMiniGpsMapCard(68);
+                    LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(dp(68), dp(68));
+                    if (hasQrWidget) mLp.setMargins(0, 0, 0, dp(4));
+                    mapCard.setLayoutParams(mLp);
+                    sideCol.addView(mapCard);
+                }
+                if (hasQrWidget) {
+                    View qrCol = createQrWidgetColumn(54);
+                    LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    qrCol.setLayoutParams(qLp);
+                    sideCol.addView(qrCol);
+                }
+                outerRow.addView(sideCol);
+            }
+
+            updateClockTexts();
+            mWatermarkCardContainer.addView(outerRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        } else if ("150".equals(id)) {
+            // ---------------------------------------------------------------------------------
+            // TEMPLATE 150: OUTDOOR (4.jpg: orange [359° SW] + grey [23 ft] + dark [📍 Lat, Lon])
+            // ---------------------------------------------------------------------------------
+            mDatePattern = "dd MMM yyyy";
+            LinearLayout wrap = createVerticalStampLayout();
+            appendOptionalBrandLogoHeader(wrap);
+
+            if (mModel.showTitle && mModel.customTitle != null && !mModel.customTitle.trim().isEmpty()) {
+                TextView badge = new TextView(this);
+                badge.setTypeface(Typeface.DEFAULT_BOLD);
+                badge.setTextColor(mModel.getBadgeTextColor(mModel.customAccentColor));
+                badge.setBackground(roundedRect(mModel.customAccentColor, 4, 0, 0));
+                badge.setPadding(dp(8), dp(2), dp(8), dp(2));
+                configureAutoFitText(badge, mModel.customTitle.trim(), 12.5f, 9f, 260);
+                LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                bLp.setMargins(0, 0, 0, dp(4));
+                wrap.addView(badge, bLp);
+            }
+
+            if (mModel.showCompass || mModel.showAltitude || mModel.showLatLong) {
+                LinearLayout pillsRow = createHorizontalStampLayout();
+                pillsRow.setGravity(Gravity.CENTER_VERTICAL);
+                pillsRow.setPadding(0, 0, 0, dp(4));
+
+                if (mModel.showCompass) {
+                    TextView compPill = new TextView(this);
+                    compPill.setText("🧭 " + (mModel.compassLine != null && !mModel.compassLine.isEmpty() ? mModel.compassLine : "359° SW"));
+                    compPill.setTextSize(10.5f);
+                    compPill.setSingleLine(true);
+                    compPill.setTypeface(Typeface.DEFAULT_BOLD);
+                    compPill.setTextColor(0xFFFFFFFF);
+                    compPill.setBackground(roundedRect(0xFFFA7B17, 4, 0, 0));
+                    compPill.setPadding(dp(6), dp(2), dp(6), dp(2));
+                    pillsRow.addView(compPill, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                }
+
+                if (mModel.showAltitude) {
+                    TextView altPill = new TextView(this);
+                    altPill.setText("⛰ " + (mModel.altitudeLine != null && !mModel.altitudeLine.isEmpty() ? mModel.altitudeLine : "23 ft"));
+                    altPill.setTextSize(10.5f);
+                    altPill.setSingleLine(true);
+                    altPill.setTypeface(Typeface.DEFAULT_BOLD);
+                    altPill.setTextColor(0xFFFFFFFF);
+                    altPill.setBackground(roundedRect(0xCC7A7A7A, 4, 0, 0));
+                    altPill.setPadding(dp(6), dp(2), dp(6), dp(2));
+                    LinearLayout.LayoutParams altLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    if (pillsRow.getChildCount() > 0) altLp.setMargins(dp(4), 0, 0, 0);
+                    pillsRow.addView(altPill, altLp);
+                }
+
+                if (mModel.showLatLong) {
+                    TextView gpsPill = new TextView(this);
+                    gpsPill.setText("📍 " + mModel.getFormattedCoordinates());
+                    gpsPill.setTextSize(10f);
+                    gpsPill.setSingleLine(false);
+                    gpsPill.setMaxWidth(dp(145));
+                    gpsPill.setTypeface(Typeface.DEFAULT_BOLD);
+                    gpsPill.setTextColor(0xFFFFFFFF);
+                    gpsPill.setBackground(roundedRect(0xCC3A3A3A, 4, 0, 0));
+                    gpsPill.setPadding(dp(6), dp(2), dp(6), dp(2));
+                    LinearLayout.LayoutParams gpsLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    if (pillsRow.getChildCount() > 0) gpsLp.setMargins(dp(4), 0, 0, 0);
+                    pillsRow.addView(gpsPill, gpsLp);
+                }
+
+                wrap.addView(pillsRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+
+            if (mModel.showTime) {
+                LinearLayout middleRow = createHorizontalStampLayout();
+                middleRow.setGravity(Gravity.CENTER_VERTICAL);
+
+                int mainTxtCol = mModel.getStampTextColor(0xFFFFFFFF);
+                mLiveBigClockTv = new TextView(this);
+                mLiveBigClockTv.setTextSize(32);
+                mLiveBigClockTv.setSingleLine(true);
+                mLiveBigClockTv.setTypeface(mFontBebas, Typeface.BOLD);
+                mLiveBigClockTv.setTextColor(mainTxtCol);
+                mLiveBigClockTv.setShadowLayer(4f, 0f, 1.5f, mModel.getStampShadowColor(mainTxtCol));
+                mLiveBigClockTv.setIncludeFontPadding(false);
+                middleRow.addView(mLiveBigClockTv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                View blockBar = new View(this);
+                blockBar.setBackground(roundedRect(mModel.customAccentColor, 1.5f, 0, 0));
+                LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(3), dp(28));
+                barLp.setMargins(dp(6), 0, dp(6), 0);
+                middleRow.addView(blockBar, barLp);
+
+                LinearLayout dateCol = createVerticalStampLayout();
+                mLiveDateTv = createShadowText("", 12.5f, true, 168);
+                mLiveWeatherTv = createShadowText("", 11.5f, false, 168);
+                dateCol.addView(mLiveDateTv);
+                dateCol.addView(mLiveWeatherTv);
+                middleRow.addView(dateCol, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                wrap.addView(middleRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+
+            if (mModel.showAddress) {
+                TextView addrTv = createShadowText(mModel.addressLine, 12.5f, false, 260);
+                addrTv.setPadding(0, dp(3), 0, 0);
+                wrap.addView(addrTv);
+            }
+            appendOptionalWorkAndNoteLinesOnly(wrap, 260);
+            appendOptionalMiniMapRow(wrap);
+            appendTimeNowVerifiedFooter(wrap);
+            updateClockTexts();
+            mWatermarkCardContainer.addView(wrap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        } else if ("21".equals(id) || "21".equals(baseId)) {
             // ---------------------------------------------------------------------------------
             // TEMPLATE 21: CLOCK IN (1:1 watermark_cover_id21.xml)
             // ---------------------------------------------------------------------------------
             mDatePattern = "dd/MM/yyyy";
-            LinearLayout wrap = new LinearLayout(this);
-            wrap.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout wrap = createVerticalStampLayout();
             appendOptionalBrandLogoHeader(wrap);
 
-            LinearLayout topPill = new LinearLayout(this);
-            topPill.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout topPill = createHorizontalStampLayout();
             topPill.setGravity(Gravity.CENTER_VERTICAL);
             topPill.setBackground(roundedRect(0xFFFFFFFF, 4, 0, 0));
             topPill.setPadding(dp(3), dp(3), dp(8), dp(3));
@@ -1239,7 +1908,7 @@ public class MainActivity extends Activity {
                 String titleText = (mModel.customTitle != null && !mModel.customTitle.trim().isEmpty())
                         ? mModel.customTitle.trim() : "Clock In";
                 badgeTv.setTypeface(Typeface.DEFAULT_BOLD);
-                badgeTv.setTextColor(0xFF111111);
+                badgeTv.setTextColor(mModel.getBadgeTextColor(mModel.customAccentColor));
                 badgeTv.setGravity(Gravity.CENTER);
                 badgeTv.setMinimumHeight(dp(24));
                 badgeTv.setBackground(roundedRect(mModel.customAccentColor, 2.5f, 0, 0));
@@ -1253,7 +1922,7 @@ public class MainActivity extends Activity {
                 mLiveBigClockTv.setTextSize(23);
                 mLiveBigClockTv.setSingleLine(true);
                 mLiveBigClockTv.setTypeface(mFontBebas, Typeface.BOLD);
-                mLiveBigClockTv.setTextColor(0xFF0A2246);
+                mLiveBigClockTv.setTextColor(mModel.customTextColor != 0 ? mModel.customTextColor : 0xFF0A2246);
                 mLiveBigClockTv.setIncludeFontPadding(false);
                 mLiveBigClockTv.setPadding(dp(7), 0, dp(2), 0);
                 topPill.addView(mLiveBigClockTv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -1286,24 +1955,23 @@ public class MainActivity extends Activity {
 
             appendOptionalMiniMapRow(wrap);
             appendTimeNowVerifiedFooter(wrap);
-            mWatermarkCardContainer.addView(wrap);
+            updateClockTexts();
+            mWatermarkCardContainer.addView(wrap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        } else if ("80".equals(id) || "dasher01".equals(id)) {
+        } else if ("80".equals(id) || "dasher01".equals(id) || "80".equals(baseId)) {
             // ---------------------------------------------------------------------------------
             // TEMPLATE 80 (COMPLETED) & DASHER01 (DELIVERY SERVICE) (watermark_cover_id80.xml)
             // ---------------------------------------------------------------------------------
-            boolean isDasher = "dasher01".equals(id);
+            boolean isDasher = "dasher01".equals(id) || id.startsWith("brand_");
             mDatePattern = "MM/dd/yyyy";
             int pillBg = isDasher ? 0xFFFF1717 : 0xFF391A13;
             int barColor = isDasher ? 0xFFFF1717 : mModel.customAccentColor;
 
-            LinearLayout wrap = new LinearLayout(this);
-            wrap.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout wrap = createVerticalStampLayout();
             appendOptionalBrandLogoHeader(wrap);
 
             if (mModel.showTime) {
-                LinearLayout topPill = new LinearLayout(this);
-                topPill.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout topPill = createHorizontalStampLayout();
                 topPill.setGravity(Gravity.CENTER_VERTICAL);
                 topPill.setBackground(roundedRect(pillBg, 6, 0, 0));
                 topPill.setPadding(dp(10), dp(4), dp(10), dp(4));
@@ -1312,7 +1980,7 @@ public class MainActivity extends Activity {
                 mLiveBigClockTv.setTextSize(25);
                 mLiveBigClockTv.setSingleLine(true);
                 mLiveBigClockTv.setTypeface(mFontBebas, Typeface.BOLD);
-                mLiveBigClockTv.setTextColor(0xFFFFFFFF);
+                mLiveBigClockTv.setTextColor(mModel.getStampTextColor(0xFFFFFFFF));
                 mLiveBigClockTv.setIncludeFontPadding(false);
                 topPill.addView(mLiveBigClockTv);
 
@@ -1321,7 +1989,7 @@ public class MainActivity extends Activity {
                 chkBadge.setTextSize(13);
                 chkBadge.setTypeface(Typeface.DEFAULT_BOLD);
                 chkBadge.setGravity(Gravity.CENTER);
-                chkBadge.setTextColor(isDasher ? 0xFFFF1717 : 0xFF391A13);
+                chkBadge.setTextColor(isDasher ? 0xFFFF1717 : mModel.getBadgeTextColor(mModel.customAccentColor));
                 chkBadge.setBackground(roundedRect(isDasher ? 0xFFFFFFFF : mModel.customAccentColor, isDasher ? 4 : 11, 0, 0));
                 LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(dp(22), dp(22));
                 cbLp.setMargins(dp(8), 0, 0, 0);
@@ -1350,22 +2018,21 @@ public class MainActivity extends Activity {
 
             // Authentic Delivery Business Card in dasher01 (matching cover_wm80_dasher01.webp & watermark_cover_id80.xml)
             if (isDasher) {
-                LinearLayout bizCard = new LinearLayout(this);
-                bizCard.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout bizCard = createHorizontalStampLayout();
                 bizCard.setGravity(Gravity.CENTER_VERTICAL);
                 bizCard.setBackground(roundedRect(0xFFFFFFFF, 3, 0, 0));
                 LinearLayout.LayoutParams bzLp = new LinearLayout.LayoutParams(dp(235), ViewGroup.LayoutParams.WRAP_CONTENT);
                 bzLp.setMargins(0, dp(4), 0, dp(2));
                 bizCard.setLayoutParams(bzLp);
 
-                LinearLayout leftBiz = new LinearLayout(this);
-                leftBiz.setOrientation(LinearLayout.VERTICAL);
+                LinearLayout leftBiz = createVerticalStampLayout();
                 leftBiz.setPadding(dp(8), dp(4), dp(6), dp(4));
                 String courierName = (mModel.inspectorName != null && !mModel.inspectorName.trim().isEmpty())
                         ? mModel.inspectorName.trim() : "Courier";
                 TextView delivByTv = new TextView(this);
                 delivByTv.setText("Delivered By: " + courierName);
                 delivByTv.setTextSize(10.5f);
+                delivByTv.setSingleLine(false);
                 delivByTv.setTypeface(Typeface.DEFAULT_BOLD);
                 delivByTv.setTextColor(0xFF222222);
                 leftBiz.addView(delivByTv);
@@ -1381,6 +2048,7 @@ public class MainActivity extends Activity {
                 rightRedBadge.setText("📦✓");
                 rightRedBadge.setTextSize(12);
                 rightRedBadge.setGravity(Gravity.CENTER);
+                rightRedBadge.setMinimumHeight(dp(38));
                 rightRedBadge.setTextColor(0xFFFFFFFF);
                 rightRedBadge.setBackground(roundedCorners(0xFFFF1717, 0, 3, 3, 0));
                 rightRedBadge.setPadding(dp(10), dp(8), dp(10), dp(8));
@@ -1409,15 +2077,15 @@ public class MainActivity extends Activity {
 
             appendOptionalMiniMapRow(wrap);
             appendTimeNowVerifiedFooter(wrap);
-            mWatermarkCardContainer.addView(wrap);
+            updateClockTexts();
+            mWatermarkCardContainer.addView(wrap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        } else if ("90".equals(id)) {
+        } else if ("90".equals(id) || "90".equals(baseId)) {
             // ---------------------------------------------------------------------------------
             // TEMPLATE 90: CLEANED & SANITIZED (watermark_cover_id90.xml)
             // ---------------------------------------------------------------------------------
             mDatePattern = "MM/dd/yyyy";
-            LinearLayout wrap = new LinearLayout(this);
-            wrap.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout wrap = createVerticalStampLayout();
             appendOptionalBrandLogoHeader(wrap);
 
             TextView stars = createShadowText("★ ★ ★ ★ ★", 13, true, 260);
@@ -1425,8 +2093,7 @@ public class MainActivity extends Activity {
             stars.setPadding(dp(2), 0, 0, dp(2));
             wrap.addView(stars);
 
-            LinearLayout twoTone = new LinearLayout(this);
-            twoTone.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout twoTone = createHorizontalStampLayout();
             twoTone.setGravity(Gravity.CENTER_VERTICAL);
 
             if (mModel.showTitle) {
@@ -1434,7 +2101,7 @@ public class MainActivity extends Activity {
                 String cleanTitle = (mModel.customTitle != null && !mModel.customTitle.trim().isEmpty())
                         ? mModel.customTitle.trim() : "Cleaned";
                 leftBox.setTypeface(Typeface.DEFAULT_BOLD);
-                leftBox.setTextColor(0xFFE1F5FE);
+                leftBox.setTextColor(mModel.getBadgeTextColor(mModel.customAccentColor));
                 leftBox.setGravity(Gravity.CENTER);
                 leftBox.setMinimumHeight(dp(34));
                 leftBox.setBackground(roundedCorners(mModel.customAccentColor, 4, mModel.showTime ? 0 : 4, mModel.showTime ? 0 : 4, 4));
@@ -1448,7 +2115,7 @@ public class MainActivity extends Activity {
                 mLiveBigClockTv.setTextSize(20);
                 mLiveBigClockTv.setSingleLine(true);
                 mLiveBigClockTv.setTypeface(mFontBebas, Typeface.BOLD);
-                mLiveBigClockTv.setTextColor(0xFFFFFFFF);
+                mLiveBigClockTv.setTextColor(mModel.getStampTextColor(0xFFFFFFFF));
                 mLiveBigClockTv.setGravity(Gravity.CENTER);
                 mLiveBigClockTv.setMinimumHeight(dp(34));
                 mLiveBigClockTv.setBackground(roundedCorners(0xFF229CD7, mModel.showTitle ? 0 : 4, 4, 4, mModel.showTitle ? 0 : 4));
@@ -1483,21 +2150,19 @@ public class MainActivity extends Activity {
 
             appendOptionalMiniMapRow(wrap);
             appendTimeNowVerifiedFooter(wrap);
-            mWatermarkCardContainer.addView(wrap);
+            updateClockTexts();
+            mWatermarkCardContainer.addView(wrap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        } else if ("43".equals(id)) {
+        } else if ("43".equals(id) || "43".equals(baseId)) {
             // ---------------------------------------------------------------------------------
             // TEMPLATE 43: SECURITY GUARD (watermark_cover_id43.xml & new_watermark_cover_id43.xml)
             // ---------------------------------------------------------------------------------
             mDatePattern = "dd MMM yyyy";
-            LinearLayout card = new LinearLayout(this);
-            card.setOrientation(LinearLayout.VERTICAL);
-            card.setLayoutParams(new LinearLayout.LayoutParams(dp(266), ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout card = createVerticalCardLayout(266);
             appendOptionalBrandLogoHeader(card);
 
             if (mModel.showTitle) {
-                LinearLayout header = new LinearLayout(this);
-                header.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout header = createHorizontalStampLayout();
                 header.setGravity(Gravity.CENTER_VERTICAL);
                 header.setBackground(roundedCorners(0xE628356E, 6, 6, 0, 0));
                 header.setPadding(dp(10), dp(6), dp(10), dp(6));
@@ -1510,7 +2175,7 @@ public class MainActivity extends Activity {
                 String secTitle = (mModel.customTitle != null && !mModel.customTitle.trim().isEmpty())
                         ? mModel.customTitle.trim() : "Security Guard";
                 titleTv.setTypeface(Typeface.DEFAULT_BOLD);
-                titleTv.setTextColor(0xFFFFF15C);
+                titleTv.setTextColor(mModel.getStampTextColor(0xFFFFF15C));
                 titleTv.setPadding(dp(8), 0, 0, 0);
                 configureAutoFitText(titleTv, secTitle, 16.5f, 11f, 215);
                 header.addView(titleTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -1521,8 +2186,7 @@ public class MainActivity extends Activity {
                 card.addView(yellowLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)));
             }
 
-            LinearLayout body = new LinearLayout(this);
-            body.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout body = createVerticalCardLayout(0);
             body.setBackground(roundedCorners(0xE63651C9, mModel.showTitle ? 0 : 6, mModel.showTitle ? 0 : 6, 6, 6));
             body.setPadding(dp(10), dp(4), dp(10), dp(8));
 
@@ -1534,27 +2198,29 @@ public class MainActivity extends Activity {
             body.addView(chevrons);
 
             if (mModel.showTime) {
-                LinearLayout timeRow = new LinearLayout(this);
-                timeRow.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout timeRow = createHorizontalStampLayout();
                 timeRow.setGravity(Gravity.BOTTOM);
 
                 mLiveBigClockTv = new TextView(this);
                 mLiveBigClockTv.setTextSize(26);
                 mLiveBigClockTv.setSingleLine(true);
                 mLiveBigClockTv.setTypeface(mFontBebas, Typeface.BOLD);
-                mLiveBigClockTv.setTextColor(0xFFFFF15C);
+                mLiveBigClockTv.setTextColor(mModel.getStampTextColor(0xFFFFF15C));
                 mLiveBigClockTv.setIncludeFontPadding(false);
                 timeRow.addView(mLiveBigClockTv);
 
                 mLiveDateTv = new TextView(this);
                 mLiveDateTv.setTextSize(12.5f);
                 mLiveDateTv.setSingleLine(false);
-                mLiveDateTv.setTextColor(0xFFFFFFFF);
+                mLiveDateTv.setTextColor(mModel.getStampTextColor(0xFFFFFFFF));
                 mLiveDateTv.setPadding(dp(8), 0, 0, dp(2));
                 timeRow.addView(mLiveDateTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 body.addView(timeRow);
             }
 
+            if (mModel.showCompany && mModel.companyName != null && !mModel.companyName.trim().isEmpty()) {
+                body.addView(createRedBulletRow("Company: " + mModel.companyName.trim()));
+            }
             if (mModel.showProject && mModel.projectName != null && !mModel.projectName.trim().isEmpty()) {
                 body.addView(createRedBulletRow("Project: " + mModel.projectName.trim()));
             }
@@ -1579,26 +2245,31 @@ public class MainActivity extends Activity {
             if (mModel.showCompass && mModel.compassLine != null && !mModel.compassLine.trim().isEmpty()) {
                 body.addView(createRedBulletRow("Compass: " + mModel.compassLine.trim()));
             }
+            if (mModel.showStyledNote && mModel.styledNoteText != null && !mModel.styledNoteText.trim().isEmpty()) {
+                body.addView(createRedBulletRow("✦ " + mModel.styledNoteText.trim()));
+            }
             if (mModel.showNotes && mModel.customNote != null && !mModel.customNote.trim().isEmpty()) {
                 body.addView(createRedBulletRow("Note: " + mModel.customNote.trim()));
             }
             for (int i = 0; i < mModel.customExtraFields.size(); i++) {
+                boolean en = (i < mModel.customExtraEnabled.size()) ? mModel.customExtraEnabled.get(i) : true;
+                if (!en) continue;
                 body.addView(createRedBulletRow(mModel.customExtraFields.get(i)));
             }
             card.addView(body);
             appendOptionalMiniMapRow(card);
             appendTimeNowVerifiedFooter(card);
+            updateClockTexts();
             mWatermarkCardContainer.addView(card);
 
-        } else if ("10".equals(id) || "service01".equals(id)) {
+        } else if ("10".equals(id) || "service01".equals(id) || "10".equals(baseId)) {
             // ---------------------------------------------------------------------------------
             // TEMPLATE 10 (CUSTOM TEXT) & SERVICE01 (FIELD SERVICE) (watermark_cover_id10.xml)
             // ---------------------------------------------------------------------------------
             boolean isService = "service01".equals(id);
             mDatePattern = "dd/MM/yyyy HH:mm";
 
-            LinearLayout wrap = new LinearLayout(this);
-            wrap.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout wrap = createVerticalStampLayout();
             appendOptionalBrandLogoHeader(wrap);
 
             if (mModel.showTitle) {
@@ -1650,28 +2321,25 @@ public class MainActivity extends Activity {
 
             appendOptionalMiniMapRow(wrap);
             appendTimeNowVerifiedFooter(wrap);
-            mWatermarkCardContainer.addView(wrap);
+            updateClockTexts();
+            mWatermarkCardContainer.addView(wrap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        } else if ("120".equals(id) || "20".equals(id)) {
+        } else if ("120".equals(id) || "20".equals(id) || "120".equals(baseId) || "20".equals(baseId)) {
             // ---------------------------------------------------------------------------------
             // TEMPLATE 120 (CONSTRUCTION RECORD) & TEMPLATE 20 (WORK REPORT)
             // (watermark_cover_id120.xml & watermark_cover_id20.xml)
             // ---------------------------------------------------------------------------------
-            boolean isConst = "120".equals(id);
+            boolean isConst = "120".equals(id) || "120".equals(baseId);
             mDatePattern = "dd/MM/yyyy HH:mm";
 
-            LinearLayout card = new LinearLayout(this);
-            card.setOrientation(LinearLayout.VERTICAL);
-            card.setLayoutParams(new LinearLayout.LayoutParams(dp(268), ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout card = createVerticalCardLayout(268);
 
-            LinearLayout header = new LinearLayout(this);
-            header.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout header = createVerticalCardLayout(0);
             header.setBackground(roundedCorners(mModel.customAccentColor, 5, 5, 0, 0));
             header.setPadding(dp(10), dp(6), dp(10), dp(6));
 
             if (isConst || mModel.showBrandLogo) {
-                LinearLayout logosRow = new LinearLayout(this);
-                logosRow.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout logosRow = createHorizontalStampLayout();
                 logosRow.setGravity(Gravity.CENTER);
                 logosRow.setPadding(0, 0, 0, dp(4));
                 if (mModel.showBrandLogo && mModel.brandLogoText != null && !mModel.brandLogoText.trim().isEmpty()) {
@@ -1708,18 +2376,20 @@ public class MainActivity extends Activity {
                 String titleStr = (mModel.customTitle != null && !mModel.customTitle.trim().isEmpty())
                         ? mModel.customTitle.trim() : (isConst ? "Construction Record" : "Work Report");
                 hTitle.setTypeface(Typeface.DEFAULT_BOLD);
-                hTitle.setTextColor(0xFFFFFFFF);
+                hTitle.setTextColor(mModel.getBadgeTextColor(mModel.customAccentColor));
                 hTitle.setGravity(isConst ? Gravity.CENTER : Gravity.START);
                 configureAutoFitText(hTitle, titleStr, 15.5f, 11f, 246);
                 header.addView(hTitle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             }
             card.addView(header);
 
-            LinearLayout body = new LinearLayout(this);
-            body.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout body = createVerticalCardLayout(0);
             body.setBackground(roundedCorners(0xEED9E2EC, 0, 0, 5, 5));
             body.setPadding(dp(8), dp(6), dp(8), dp(6));
 
+            if (mModel.showCompany && mModel.companyName != null && !mModel.companyName.trim().isEmpty()) {
+                addDarkTableRow(body, "Company", mModel.companyName.trim());
+            }
             if (mModel.showProject && mModel.projectName != null && !mModel.projectName.trim().isEmpty()) {
                 addDarkTableRow(body, "Project", mModel.projectName.trim());
             }
@@ -1728,6 +2398,9 @@ public class MainActivity extends Activity {
             }
             if (mModel.showInspector && mModel.inspectorName != null && !mModel.inspectorName.trim().isEmpty()) {
                 addDarkTableRow(body, isConst ? "By" : "Inspector", mModel.inspectorName.trim());
+            }
+            if (mModel.showStyledNote && mModel.styledNoteText != null && !mModel.styledNoteText.trim().isEmpty()) {
+                addDarkTableRow(body, "Status", "✦ " + mModel.styledNoteText.trim());
             }
             if (mModel.showNotes && mModel.customNote != null && !mModel.customNote.trim().isEmpty()) {
                 addDarkTableRow(body, isConst ? "Description" : "Note", mModel.customNote.trim());
@@ -1751,6 +2424,8 @@ public class MainActivity extends Activity {
                 addDarkTableRow(body, "Compass", mModel.compassLine.trim());
             }
             for (int i = 0; i < mModel.customExtraFields.size(); i++) {
+                boolean en = (i < mModel.customExtraEnabled.size()) ? mModel.customExtraEnabled.get(i) : true;
+                if (!en) continue;
                 String raw = mModel.customExtraFields.get(i);
                 int idx = raw.indexOf(':');
                 if (idx > 0 && idx < raw.length() - 1) {
@@ -1762,26 +2437,28 @@ public class MainActivity extends Activity {
             card.addView(body);
             appendOptionalMiniMapRow(card);
             appendTimeNowVerifiedFooter(card);
+            updateClockTexts();
             mWatermarkCardContainer.addView(card);
 
-        } else if ("100".equals(id)) {
+        } else if ("100".equals(id) || "100".equals(baseId)) {
             // ---------------------------------------------------------------------------------
             // TEMPLATE 100: WORK SHEET (watermark_cover_id100.xml)
             // ---------------------------------------------------------------------------------
             mDatePattern = "dd/MM/yyyy HH:mm";
             int sheetGreen = mModel.customAccentColor;
 
-            LinearLayout card = new LinearLayout(this);
-            card.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout card = createVerticalCardLayout(268);
             card.setBackground(roundedRect(0xCC263238, 2, dp(1.5f), sheetGreen));
-            card.setLayoutParams(new LinearLayout.LayoutParams(dp(268), ViewGroup.LayoutParams.WRAP_CONTENT));
 
             View topGreenBar = new View(this);
             topGreenBar.setBackgroundColor(sheetGreen);
             card.addView(topGreenBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(4)));
 
             if (mModel.showBrandLogo && mModel.brandLogoText != null && !mModel.brandLogoText.trim().isEmpty()) {
-                addGreenSheetRow(card, "Company", mModel.brandLogoText.trim(), sheetGreen);
+                addGreenSheetRow(card, "Logo", mModel.brandLogoText.trim(), sheetGreen);
+            }
+            if (mModel.showCompany && mModel.companyName != null && !mModel.companyName.trim().isEmpty()) {
+                addGreenSheetRow(card, "Company", mModel.companyName.trim(), sheetGreen);
             }
 
             if (mModel.showTitle) {
@@ -1789,7 +2466,7 @@ public class MainActivity extends Activity {
                 String sheetTitle = (mModel.customTitle != null && !mModel.customTitle.trim().isEmpty())
                         ? mModel.customTitle.trim() : "Work Record";
                 titleTv.setTypeface(Typeface.DEFAULT_BOLD);
-                titleTv.setTextColor(sheetGreen);
+                titleTv.setTextColor(mModel.customTextColor != 0 ? mModel.customTextColor : sheetGreen);
                 titleTv.setPadding(dp(8), dp(5), dp(8), dp(5));
                 configureAutoFitText(titleTv, sheetTitle, 15f, 11f, 250);
                 card.addView(titleTv);
@@ -1823,10 +2500,15 @@ public class MainActivity extends Activity {
             if (mModel.showCompass && mModel.compassLine != null && !mModel.compassLine.trim().isEmpty()) {
                 addGreenSheetRow(card, "Compass", mModel.compassLine.trim(), sheetGreen);
             }
+            if (mModel.showStyledNote && mModel.styledNoteText != null && !mModel.styledNoteText.trim().isEmpty()) {
+                addGreenSheetRow(card, "Status", "✦ " + mModel.styledNoteText.trim(), sheetGreen);
+            }
             if (mModel.showNotes && mModel.customNote != null && !mModel.customNote.trim().isEmpty()) {
                 addGreenSheetRow(card, "Note", mModel.customNote.trim(), sheetGreen);
             }
             for (int i = 0; i < mModel.customExtraFields.size(); i++) {
+                boolean en = (i < mModel.customExtraEnabled.size()) ? mModel.customExtraEnabled.get(i) : true;
+                if (!en) continue;
                 String raw = mModel.customExtraFields.get(i);
                 int idx = raw.indexOf(':');
                 if (idx > 0 && idx < raw.length() - 1) {
@@ -1838,28 +2520,30 @@ public class MainActivity extends Activity {
 
             appendOptionalMiniMapRow(card);
             appendTimeNowVerifiedFooter(card);
+            updateClockTexts();
             mWatermarkCardContainer.addView(card);
 
-        } else if ("60".equals(id) || "130".equals(id)) {
+        } else if ("60".equals(id) || "130".equals(id) || "60".equals(baseId) || "130".equals(baseId)) {
             // ---------------------------------------------------------------------------------
             // TEMPLATE 60 (LOCATION STAMP) & TEMPLATE 130 (BIG MAP & COMPASS)
             // (watermark_cover_id60.xml & watermark_cover_id130.xml)
             // ---------------------------------------------------------------------------------
-            boolean isBigMap = "130".equals(id) || mModel.showMap;
+            boolean isBigMap = mModel.showMap;
+            int mainTxtCol = mModel.getStampTextColor(0xFFFFFFFF);
+            int subTxtCol = mModel.getStampTextColor(0xEEFFFFFF);
             mDatePattern = "dd/MM/yyyy HH:mm";
 
-            LinearLayout card = new LinearLayout(this);
-            card.setOrientation(LinearLayout.VERTICAL);
-            card.setLayoutParams(new LinearLayout.LayoutParams(dp(274), ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout card = createVerticalCardLayout(274);
             appendOptionalBrandLogoHeader(card);
 
             if (isBigMap) {
-                card.addView(OriginalDialogs.createSurveyMapBannerView(this, 68),
+                View surveyMapBanner = OriginalDialogs.createSurveyMapBannerView(this, 68);
+                mActiveStampMapWidget = surveyMapBanner;
+                card.addView(surveyMapBanner,
                         new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(68)));
             }
 
-            LinearLayout body = new LinearLayout(this);
-            body.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout body = createVerticalCardLayout(0);
             body.setBackgroundColor(0xBF263238);
             body.setPadding(dp(10), dp(7), dp(10), dp(7));
 
@@ -1868,7 +2552,7 @@ public class MainActivity extends Activity {
                         ? mModel.customTitle.trim() : (isBigMap ? "Survey Map" : "Location Verified");
                 TextView tTv = new TextView(this);
                 tTv.setTypeface(Typeface.DEFAULT_BOLD);
-                tTv.setTextColor(0xFFFFFFFF);
+                tTv.setTextColor(mainTxtCol);
                 configureAutoFitText(tTv, locTitle, 15.5f, 11f, 254);
                 body.addView(tTv);
             }
@@ -1877,71 +2561,82 @@ public class MainActivity extends Activity {
                 TextView aTv = new TextView(this);
                 aTv.setText(mModel.addressLine);
                 aTv.setTextSize(12.5f);
-                aTv.setTextColor(0xEEFFFFFF);
+                aTv.setSingleLine(false);
+                aTv.setTextColor(subTxtCol);
                 aTv.setPadding(0, dp(3), 0, 0);
                 body.addView(aTv);
             }
 
-            LinearLayout twoCol = new LinearLayout(this);
-            twoCol.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout twoCol = createHorizontalStampLayout();
             twoCol.setGravity(Gravity.CENTER_VERTICAL);
             twoCol.setPadding(0, dp(4), 0, 0);
 
-            LinearLayout leftMeta = new LinearLayout(this);
-            leftMeta.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout leftMeta = createVerticalStampLayout();
             if (mModel.showLatLong) {
                 TextView gTv = new TextView(this);
                 gTv.setText(mModel.getFormattedCoordinates());
                 gTv.setTextSize(11.5f);
-                gTv.setTextColor(0xFFFFFFFF);
+                gTv.setSingleLine(false);
+                gTv.setTextColor(mainTxtCol);
                 leftMeta.addView(gTv);
             }
             if (mModel.showAltitude && mModel.altitudeLine != null && !mModel.altitudeLine.trim().isEmpty()) {
                 TextView altTv = new TextView(this);
                 altTv.setText("Altitude: " + mModel.altitudeLine.trim());
                 altTv.setTextSize(11.5f);
-                altTv.setTextColor(0xEEFFFFFF);
+                altTv.setSingleLine(false);
+                altTv.setTextColor(subTxtCol);
                 leftMeta.addView(altTv);
             }
             if (mModel.showTime) {
                 mLiveDateTv = new TextView(this);
                 mLiveDateTv.setTextSize(11.5f);
-                mLiveDateTv.setTextColor(0xEEFFFFFF);
+                mLiveDateTv.setSingleLine(false);
+                mLiveDateTv.setTextColor(subTxtCol);
                 leftMeta.addView(mLiveDateTv);
             }
             twoCol.addView(leftMeta, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-            LinearLayout rightMeta = new LinearLayout(this);
-            rightMeta.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout rightMeta = createVerticalStampLayout();
             rightMeta.setGravity(Gravity.END);
             rightMeta.setPadding(dp(6), 0, 0, 0);
-            if (mModel.showCompass || "60".equals(id) || "130".equals(id)) {
+            if (mModel.showCompass && mModel.compassLine != null && !mModel.compassLine.trim().isEmpty()) {
                 TextView cTv = new TextView(this);
                 cTv.setText("🧭 " + mModel.compassLine);
                 cTv.setTextSize(11.5f);
-                cTv.setTextColor(0xFFFFFFFF);
+                cTv.setTextColor(mainTxtCol);
                 rightMeta.addView(cTv);
             }
             if (mModel.showWeather && mModel.weatherLine != null && !mModel.weatherLine.trim().isEmpty()) {
                 TextView wTv = new TextView(this);
                 wTv.setText("☀ " + mModel.weatherLine.trim());
                 wTv.setTextSize(11.5f);
-                wTv.setTextColor(0xFFFFFFFF);
+                wTv.setTextColor(mainTxtCol);
                 rightMeta.addView(wTv);
             }
-            twoCol.addView(rightMeta);
-            body.addView(twoCol);
+            twoCol.addView(rightMeta, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            if (leftMeta.getChildCount() > 0 || rightMeta.getChildCount() > 0) {
+                body.addView(twoCol);
+            }
 
             if (isBigMap && mModel.showAddress) {
                 TextView aTv = new TextView(this);
                 aTv.setText(mModel.addressLine);
                 aTv.setTextSize(12f);
-                aTv.setTextColor(0xEEFFFFFF);
+                aTv.setSingleLine(false);
+                aTv.setTextColor(subTxtCol);
                 aTv.setPadding(0, dp(4), 0, 0);
                 body.addView(aTv);
             }
 
             appendOptionalWorkAndNoteLinesOnly(body, 254);
+            if (mModel.showQrCode) {
+                View qrCol = createQrWidgetColumn(52);
+                LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                qLp.setMargins(0, dp(4), 0, 0);
+                qrCol.setLayoutParams(qLp);
+                body.addView(qrCol);
+            }
             card.addView(body);
 
             View bottomAccent = new View(this);
@@ -1949,6 +2644,7 @@ public class MainActivity extends Activity {
             card.addView(bottomAccent, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2.5f)));
 
             appendTimeNowVerifiedFooter(card);
+            updateClockTexts();
             mWatermarkCardContainer.addView(card);
 
         } else {
@@ -1956,24 +2652,26 @@ public class MainActivity extends Activity {
             // TEMPLATE 34 (TIME & LOCATION) & MAP01 (GPS MAP STAMP)
             // Classic watermark_cover_id1034.xml / new_watermark_cover_id34.xml
             // ---------------------------------------------------------------------------------
-            boolean isMap01 = "map01".equals(id) || mModel.showMap;
+            boolean hasMapWidget = mModel.showMap;
+            boolean hasQrWidget = mModel.showQrCode;
+            boolean hasSideWidget = hasMapWidget || hasQrWidget;
+            int mainTxtCol = mModel.getStampTextColor(0xFFFFFFFF);
+            int mainShadowCol = mModel.getStampShadowColor(mainTxtCol);
             mDatePattern = "dd MMM yyyy";
 
-            LinearLayout outerRow = new LinearLayout(this);
-            outerRow.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout outerRow = createHorizontalStampLayout();
             outerRow.setGravity(Gravity.BOTTOM);
             outerRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-            LinearLayout leftBlock = new LinearLayout(this);
-            leftBlock.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout leftBlock = createVerticalStampLayout();
             leftBlock.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            int maxAddrW = isMap01 ? 176 : 248;
+            int maxAddrW = hasSideWidget ? 186 : 248;
             appendOptionalBrandLogoHeader(leftBlock);
 
             if (mModel.showTitle && mModel.customTitle != null && !mModel.customTitle.trim().isEmpty()) {
                 TextView badge = new TextView(this);
                 badge.setTypeface(Typeface.DEFAULT_BOLD);
-                badge.setTextColor(0xFF111111);
+                badge.setTextColor(mModel.getBadgeTextColor(mModel.customAccentColor));
                 badge.setBackground(roundedRect(mModel.customAccentColor, 4, 0, 0));
                 badge.setPadding(dp(8), dp(2), dp(8), dp(2));
                 configureAutoFitText(badge, mModel.customTitle.trim(), 12.5f, 9f, maxAddrW);
@@ -1983,17 +2681,16 @@ public class MainActivity extends Activity {
             }
 
             if (mModel.showTime) {
-                LinearLayout middleRow = new LinearLayout(this);
-                middleRow.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout middleRow = createHorizontalStampLayout();
                 middleRow.setGravity(Gravity.CENTER_VERTICAL);
                 middleRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
                 mLiveBigClockTv = new TextView(this);
-                mLiveBigClockTv.setTextSize(isMap01 ? 26 : 34);
+                mLiveBigClockTv.setTextSize(hasSideWidget ? 26 : 34);
                 mLiveBigClockTv.setSingleLine(true);
                 mLiveBigClockTv.setTypeface(mFontBebas, Typeface.BOLD);
-                mLiveBigClockTv.setTextColor(0xFFFFFFFF);
-                mLiveBigClockTv.setShadowLayer(4f, 0f, 1.5f, 0xCC000000);
+                mLiveBigClockTv.setTextColor(mainTxtCol);
+                mLiveBigClockTv.setShadowLayer(4f, 0f, 1.5f, mainShadowCol);
                 mLiveBigClockTv.setIncludeFontPadding(false);
                 middleRow.addView(mLiveBigClockTv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -2003,26 +2700,25 @@ public class MainActivity extends Activity {
                 barLp.setMargins(dp(6), 0, dp(6), 0);
                 middleRow.addView(blockBar, barLp);
 
-                LinearLayout dateCol = new LinearLayout(this);
-                dateCol.setOrientation(LinearLayout.VERTICAL);
+                LinearLayout dateCol = createVerticalStampLayout();
                 dateCol.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-                int maxDateColW = isMap01 ? 82 : 140;
+                int maxDateColW = hasSideWidget ? 96 : 140;
                 mLiveDateTv = new TextView(this);
-                mLiveDateTv.setTextSize(isMap01 ? 11f : 13f);
+                mLiveDateTv.setTextSize(hasSideWidget ? 11f : 13f);
                 mLiveDateTv.setSingleLine(false);
                 mLiveDateTv.setMaxWidth(dp(maxDateColW));
                 mLiveDateTv.setTypeface(Typeface.DEFAULT_BOLD);
-                mLiveDateTv.setTextColor(0xFFFFFFFF);
-                mLiveDateTv.setShadowLayer(3f, 0f, 1f, 0xCC000000);
+                mLiveDateTv.setTextColor(mainTxtCol);
+                mLiveDateTv.setShadowLayer(3f, 0f, 1f, mainShadowCol);
                 dateCol.addView(mLiveDateTv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
                 mLiveWeatherTv = new TextView(this);
-                mLiveWeatherTv.setTextSize(isMap01 ? 10.5f : 12f);
+                mLiveWeatherTv.setTextSize(hasSideWidget ? 10.5f : 12f);
                 mLiveWeatherTv.setSingleLine(false);
                 mLiveWeatherTv.setMaxWidth(dp(maxDateColW));
-                mLiveWeatherTv.setTextColor(0xFFFFFFFF);
-                mLiveWeatherTv.setShadowLayer(3f, 0f, 1f, 0xCC000000);
+                mLiveWeatherTv.setTextColor(mainTxtCol);
+                mLiveWeatherTv.setShadowLayer(3f, 0f, 1f, mainShadowCol);
                 dateCol.addView(mLiveWeatherTv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
                 middleRow.addView(dateCol, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -2030,7 +2726,7 @@ public class MainActivity extends Activity {
             }
 
             if (mModel.showAddress) {
-                TextView addrTv = createShadowText(mModel.addressLine, isMap01 ? 12.5f : 13f, false, maxAddrW);
+                TextView addrTv = createShadowText(mModel.addressLine, hasSideWidget ? 12.5f : 13f, false, maxAddrW);
                 addrTv.setPadding(0, dp(4), 0, 0);
                 leftBlock.addView(addrTv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             }
@@ -2038,8 +2734,27 @@ public class MainActivity extends Activity {
             appendTimeNowVerifiedFooter(leftBlock);
             outerRow.addView(leftBlock, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-            if (isMap01) {
-                outerRow.addView(createMiniGpsMapCard(58));
+            if (hasSideWidget) {
+                LinearLayout sideCol = createVerticalStampLayout();
+                sideCol.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+                LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                scLp.setMargins(dp(8), 0, 0, 0);
+                sideCol.setLayoutParams(scLp);
+
+                if (hasMapWidget) {
+                    View mapCard = createMiniGpsMapCard(68);
+                    LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(dp(68), dp(68));
+                    if (hasQrWidget) mLp.setMargins(0, 0, 0, dp(4));
+                    mapCard.setLayoutParams(mLp);
+                    sideCol.addView(mapCard);
+                }
+                if (hasQrWidget) {
+                    View qrCol = createQrWidgetColumn(54);
+                    LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    qrCol.setLayoutParams(qLp);
+                    sideCol.addView(qrCol);
+                }
+                outerRow.addView(sideCol);
             }
 
             updateClockTexts();
@@ -2047,40 +2762,248 @@ public class MainActivity extends Activity {
         }
 
         updateClockTexts();
+        mWatermarkCardContainer.requestLayout();
         applySafeStampScaleAndPivot();
+    }
+
+    private static float clampFloat(float val, float minVal, float maxVal) {
+        if (maxVal < minVal) return minVal;
+        return Math.max(minVal, Math.min(maxVal, val));
+    }
+
+    private void applyWatermarkScreenPositionImmediate() {
+        if (mWatermarkCardContainer == null) return;
+        int cardW = mWatermarkCardContainer.getWidth();
+        int cardH = mWatermarkCardContainer.getHeight();
+        if (cardW <= 0 || cardH <= 0) return;
+        int pbW = (mPhotoByBadgeContainer != null) ? mPhotoByBadgeContainer.getWidth() : dp(64);
+        int pbH = (mPhotoByBadgeContainer != null) ? mPhotoByBadgeContainer.getHeight() : dp(28);
+        int vfW = (mViewfinderContainer != null && mViewfinderContainer.getWidth() > 0)
+                ? mViewfinderContainer.getWidth() : getResources().getDisplayMetrics().widthPixels;
+        int vfH = (mViewfinderContainer != null && mViewfinderContainer.getHeight() > 0)
+                ? mViewfinderContainer.getHeight() : Math.round(vfW * 4f / 3f);
+
+        int bottomSafeMargin = dp(4);
+        int visibleBottomY = Math.max(dp(160), vfH - bottomSafeMargin);
+
+        if (mDeviceOrientationDeg == 270) {
+            float maxAvailW = Math.max(dp(190), visibleBottomY - pbW - dp(24));
+            float maxAvailH = Math.max(dp(130), vfW * 0.62f);
+            float effectiveScale = mModel.stampScale;
+            if (cardW * effectiveScale > maxAvailW) effectiveScale = Math.min(effectiveScale, maxAvailW / (float) cardW);
+            if (cardH * effectiveScale > maxAvailH) effectiveScale = Math.min(effectiveScale, maxAvailH / (float) cardH);
+
+            mWatermarkCardContainer.setPivotX(0f);
+            mWatermarkCardContainer.setPivotY(0f);
+            mWatermarkCardContainer.setScaleX(effectiveScale);
+            mWatermarkCardContainer.setScaleY(effectiveScale);
+            mWatermarkCardContainer.setRotation(90f);
+            float scaledW = cardW * effectiveScale;
+            float scaledH = cardH * effectiveScale;
+            float baseWmX = dp(6) + scaledH + (mWatermarkLiftedForSheet ? dp(120) : 0f);
+            float baseWmY = dp(8);
+            float wmX = clampFloat(baseWmX + mStampDragOffsetX, scaledH + dp(4), vfW - dp(4));
+            float wmY = clampFloat(baseWmY + mStampDragOffsetY, dp(4), visibleBottomY - scaledW - dp(4));
+            mStampDragOffsetX = wmX - baseWmX;
+            mStampDragOffsetY = wmY - baseWmY;
+            mWatermarkCardContainer.setX(wmX);
+            mWatermarkCardContainer.setY(wmY);
+
+            if (mPhotoByBadgeContainer != null) {
+                mPhotoByBadgeContainer.setPivotX(0f);
+                mPhotoByBadgeContainer.setPivotY(0f);
+                mPhotoByBadgeContainer.setRotation(90f);
+                mPhotoByBadgeContainer.setX(dp(6) + pbH);
+                mPhotoByBadgeContainer.setY(visibleBottomY - dp(6) - pbW);
+            }
+        } else if (mDeviceOrientationDeg == 90) {
+            float maxAvailW = Math.max(dp(190), visibleBottomY - pbW - dp(24));
+            float maxAvailH = Math.max(dp(130), vfW * 0.62f);
+            float effectiveScale = mModel.stampScale;
+            if (cardW * effectiveScale > maxAvailW) effectiveScale = Math.min(effectiveScale, maxAvailW / (float) cardW);
+            if (cardH * effectiveScale > maxAvailH) effectiveScale = Math.min(effectiveScale, maxAvailH / (float) cardH);
+
+            mWatermarkCardContainer.setPivotX(0f);
+            mWatermarkCardContainer.setPivotY(0f);
+            mWatermarkCardContainer.setScaleX(effectiveScale);
+            mWatermarkCardContainer.setScaleY(effectiveScale);
+            mWatermarkCardContainer.setRotation(-90f);
+            float scaledW = cardW * effectiveScale;
+            float scaledH = cardH * effectiveScale;
+            float baseWmX = vfW - dp(6) - scaledH - (mWatermarkLiftedForSheet ? dp(120) : 0f);
+            float baseWmY = visibleBottomY - dp(8);
+            float wmX = clampFloat(baseWmX + mStampDragOffsetX, dp(4), vfW - scaledH - dp(4));
+            float wmY = clampFloat(baseWmY + mStampDragOffsetY, scaledW + dp(4), visibleBottomY - dp(4));
+            mStampDragOffsetX = wmX - baseWmX;
+            mStampDragOffsetY = wmY - baseWmY;
+            mWatermarkCardContainer.setX(wmX);
+            mWatermarkCardContainer.setY(wmY);
+
+            if (mPhotoByBadgeContainer != null) {
+                mPhotoByBadgeContainer.setPivotX(0f);
+                mPhotoByBadgeContainer.setPivotY(0f);
+                mPhotoByBadgeContainer.setRotation(-90f);
+                mPhotoByBadgeContainer.setX(vfW - dp(6) - pbH);
+                mPhotoByBadgeContainer.setY(dp(8) + pbW);
+            }
+        } else {
+            float sheetLiftPx = mWatermarkLiftedForSheet ? dp(195) : 0f;
+            float availBottomY = Math.max(dp(160), visibleBottomY - sheetLiftPx);
+            float maxAvailW = Math.max(dp(190), vfW - pbW - dp(20));
+            float maxAvailH = Math.max(dp(135), availBottomY - dp(12));
+            float effectiveScale = mModel.stampScale;
+            if (cardW * effectiveScale > maxAvailW) effectiveScale = Math.min(effectiveScale, maxAvailW / (float) cardW);
+            if (cardH * effectiveScale > maxAvailH) effectiveScale = Math.min(effectiveScale, maxAvailH / (float) cardH);
+
+            boolean rightAnchored = (mModel.stampPositionIndex == 1 || mModel.stampPositionIndex == 3);
+            boolean topAnchored = (mModel.stampPositionIndex == 2 || mModel.stampPositionIndex == 3);
+
+            mWatermarkCardContainer.setPivotX(0f);
+            mWatermarkCardContainer.setPivotY(0f);
+            mWatermarkCardContainer.setScaleX(effectiveScale);
+            mWatermarkCardContainer.setScaleY(effectiveScale);
+            mWatermarkCardContainer.setRotation(0f);
+
+            float scaledW = cardW * effectiveScale;
+            float scaledH = cardH * effectiveScale;
+            float baseWmX = rightAnchored ? (vfW - scaledW - dp(6)) : dp(6);
+            float baseWmY = topAnchored ? dp(8) : (availBottomY - scaledH - dp(2));
+            float wmX = clampFloat(baseWmX + mStampDragOffsetX, dp(4), vfW - scaledW - dp(4));
+            float wmY = clampFloat(baseWmY + mStampDragOffsetY, dp(4), visibleBottomY - scaledH - dp(2));
+            if (!mWatermarkLiftedForSheet) {
+                mStampDragOffsetX = wmX - baseWmX;
+                mStampDragOffsetY = wmY - baseWmY;
+            }
+            mWatermarkCardContainer.setX(wmX);
+            mWatermarkCardContainer.setY(wmY);
+
+            if (mPhotoByBadgeContainer != null) {
+                mPhotoByBadgeContainer.setPivotX(0f);
+                mPhotoByBadgeContainer.setPivotY(0f);
+                mPhotoByBadgeContainer.setRotation(0f);
+                float pbX = (mModel.stampPositionIndex == 1) ? dp(6) : (vfW - pbW - dp(6));
+                float pbY = visibleBottomY - pbH - dp(2);
+                mPhotoByBadgeContainer.setX(pbX);
+                mPhotoByBadgeContainer.setY(pbY);
+            }
+        }
     }
 
     private void applySafeStampScaleAndPivot() {
         if (mWatermarkCardContainer == null) return;
+        applyWatermarkScreenPositionImmediate();
         mWatermarkCardContainer.post(new Runnable() {
             @Override
             public void run() {
-                int cardW = mWatermarkCardContainer.getWidth();
-                int cardH = mWatermarkCardContainer.getHeight();
-                int vfW = (mViewfinderContainer != null && mViewfinderContainer.getWidth() > 0)
-                        ? mViewfinderContainer.getWidth() : getResources().getDisplayMetrics().widthPixels;
-                int vfH = (mViewfinderContainer != null && mViewfinderContainer.getHeight() > 0)
-                        ? mViewfinderContainer.getHeight() : Math.round(vfW * 4f / 3f);
-
-                float maxAvailW = Math.max(dp(200), vfW - dp(52));
-                float maxAvailH = Math.max(dp(180), vfH - dp(24));
-
-                float effectiveScale = mModel.stampScale;
-                if (cardW > 0 && cardW * effectiveScale > maxAvailW) {
-                    effectiveScale = Math.min(effectiveScale, maxAvailW / (float) cardW);
-                }
-                if (cardH > 0 && cardH * effectiveScale > maxAvailH) {
-                    effectiveScale = Math.min(effectiveScale, maxAvailH / (float) cardH);
-                }
-
-                boolean rightAnchored = (mModel.stampPositionIndex == 1 || mModel.stampPositionIndex == 3);
-                boolean topAnchored = (mModel.stampPositionIndex == 2 || mModel.stampPositionIndex == 3);
-                mWatermarkCardContainer.setPivotX(rightAnchored ? cardW : 0f);
-                mWatermarkCardContainer.setPivotY(topAnchored ? 0f : cardH);
-                mWatermarkCardContainer.setScaleX(effectiveScale);
-                mWatermarkCardContainer.setScaleY(effectiveScale);
+                applyWatermarkScreenPositionImmediate();
             }
         });
+    }
+
+    // Self-expanding vertical LinearLayout for WRAP_CONTENT stamp containers so Android's 2-pass
+    // LinearLayout.forceUniformWidth never underestimates total height or clips bottom text rows
+    private LinearLayout createVerticalStampLayout() {
+        LinearLayout layout = new LinearLayout(this) {
+            @Override
+            protected LayoutParams generateDefaultLayoutParams() {
+                return new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            }
+
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int unconstrainedHeightSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+                super.onMeasure(widthMeasureSpec, unconstrainedHeightSpec);
+                int totalH = getPaddingTop() + getPaddingBottom();
+                int maxW = getMeasuredWidth();
+                int padW = getPaddingLeft() + getPaddingRight();
+                for (int i = 0; i < getChildCount(); i++) {
+                    View c = getChildAt(i);
+                    if (c == null || c.getVisibility() == View.GONE) continue;
+                    LayoutParams lp = (LayoutParams) c.getLayoutParams();
+                    int topM = (lp != null) ? lp.topMargin : 0;
+                    int botM = (lp != null) ? lp.bottomMargin : 0;
+                    int leftM = (lp != null) ? lp.leftMargin : 0;
+                    int rightM = (lp != null) ? lp.rightMargin : 0;
+                    totalH += c.getMeasuredHeight() + topM + botM;
+                    int cw = padW + c.getMeasuredWidth() + leftM + rightM;
+                    if (cw > maxW) maxW = cw;
+                }
+                if (totalH > getMeasuredHeight() || maxW > getMeasuredWidth()) {
+                    setMeasuredDimension(maxW, Math.max(getMeasuredHeight(), totalH));
+                }
+            }
+        };
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setClipChildren(false);
+        layout.setClipToPadding(false);
+        return layout;
+    }
+
+    // Self-expanding vertical LinearLayout for fixed-width card templates (43, 120, 20, 100, 60, 130)
+    private LinearLayout createVerticalCardLayout(int widthDp) {
+        LinearLayout layout = new LinearLayout(this) {
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int unconstrainedHeightSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+                super.onMeasure(widthMeasureSpec, unconstrainedHeightSpec);
+                int totalH = getPaddingTop() + getPaddingBottom();
+                int maxW = getMeasuredWidth();
+                int padW = getPaddingLeft() + getPaddingRight();
+                for (int i = 0; i < getChildCount(); i++) {
+                    View c = getChildAt(i);
+                    if (c == null || c.getVisibility() == View.GONE) continue;
+                    LayoutParams lp = (LayoutParams) c.getLayoutParams();
+                    int topM = (lp != null) ? lp.topMargin : 0;
+                    int botM = (lp != null) ? lp.bottomMargin : 0;
+                    int leftM = (lp != null) ? lp.leftMargin : 0;
+                    int rightM = (lp != null) ? lp.rightMargin : 0;
+                    totalH += c.getMeasuredHeight() + topM + botM;
+                    int cw = padW + c.getMeasuredWidth() + leftM + rightM;
+                    if (cw > maxW) maxW = cw;
+                }
+                if (totalH > getMeasuredHeight() || maxW > getMeasuredWidth()) {
+                    setMeasuredDimension(maxW, Math.max(getMeasuredHeight(), totalH));
+                }
+            }
+        };
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setClipChildren(false);
+        layout.setClipToPadding(false);
+        if (widthDp > 0) {
+            layout.setLayoutParams(new LinearLayout.LayoutParams(dp(widthDp), ViewGroup.LayoutParams.WRAP_CONTENT));
+        } else {
+            layout.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        return layout;
+    }
+
+    // Self-expanding horizontal LinearLayout that guarantees measured height >= tallest child height
+    private LinearLayout createHorizontalStampLayout() {
+        LinearLayout layout = new LinearLayout(this) {
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int unconstrainedHeightSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+                super.onMeasure(widthMeasureSpec, unconstrainedHeightSpec);
+                int maxH = getMeasuredHeight();
+                int padH = getPaddingTop() + getPaddingBottom();
+                for (int i = 0; i < getChildCount(); i++) {
+                    View c = getChildAt(i);
+                    if (c == null || c.getVisibility() == View.GONE) continue;
+                    LayoutParams lp = (LayoutParams) c.getLayoutParams();
+                    int topM = (lp != null) ? lp.topMargin : 0;
+                    int botM = (lp != null) ? lp.bottomMargin : 0;
+                    int ch = padH + c.getMeasuredHeight() + topM + botM;
+                    if (ch > maxH) maxH = ch;
+                }
+                if (maxH > getMeasuredHeight()) {
+                    setMeasuredDimension(getMeasuredWidth(), maxH);
+                }
+            }
+        };
+        layout.setOrientation(LinearLayout.HORIZONTAL);
+        layout.setClipChildren(false);
+        layout.setClipToPadding(false);
+        return layout;
     }
 
     // Custom vertical-bar container that draws the left accent bar via dispatchDraw so it never collapses inside WRAP_CONTENT
@@ -2088,6 +3011,36 @@ public class MainActivity extends Activity {
         LinearLayout col = new LinearLayout(this) {
             private final Paint barPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             private final RectF barRect = new RectF();
+
+            @Override
+            protected LayoutParams generateDefaultLayoutParams() {
+                return new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            }
+
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int unconstrainedHeightSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+                super.onMeasure(widthMeasureSpec, unconstrainedHeightSpec);
+                int totalH = getPaddingTop() + getPaddingBottom();
+                int maxW = getMeasuredWidth();
+                int padW = getPaddingLeft() + getPaddingRight();
+                for (int i = 0; i < getChildCount(); i++) {
+                    View c = getChildAt(i);
+                    if (c == null || c.getVisibility() == View.GONE) continue;
+                    LayoutParams lp = (LayoutParams) c.getLayoutParams();
+                    int topM = (lp != null) ? lp.topMargin : 0;
+                    int botM = (lp != null) ? lp.bottomMargin : 0;
+                    int leftM = (lp != null) ? lp.leftMargin : 0;
+                    int rightM = (lp != null) ? lp.rightMargin : 0;
+                    totalH += c.getMeasuredHeight() + topM + botM;
+                    int cw = padW + c.getMeasuredWidth() + leftM + rightM;
+                    if (cw > maxW) maxW = cw;
+                }
+                if (totalH > getMeasuredHeight() || maxW > getMeasuredWidth()) {
+                    setMeasuredDimension(maxW, Math.max(getMeasuredHeight(), totalH));
+                }
+            }
+
             @Override
             protected void dispatchDraw(Canvas canvas) {
                 super.dispatchDraw(canvas);
@@ -2102,96 +3055,118 @@ public class MainActivity extends Activity {
             }
         };
         col.setOrientation(LinearLayout.VERTICAL);
+        col.setClipChildren(false);
+        col.setClipToPadding(false);
         col.setPadding(dp(leftPadDp), 0, 0, 0);
         return col;
     }
 
     private void appendOptionalBrandLogoHeader(LinearLayout parent) {
-        if (!mModel.showBrandLogo || mModel.brandLogoText == null || mModel.brandLogoText.trim().isEmpty()) return;
+        if (!mModel.showBrandLogo) return;
+        boolean hasBmp = (mModel.brandLogoBitmap != null);
+        boolean hasText = (mModel.brandLogoText != null && !mModel.brandLogoText.trim().isEmpty());
+        if (!hasBmp && !hasText) return;
+
         LinearLayout logoPill = new LinearLayout(this);
         logoPill.setOrientation(LinearLayout.HORIZONTAL);
         logoPill.setGravity(Gravity.CENTER_VERTICAL);
-        logoPill.setBackground(roundedRect(0xAA000000, 4, dp(1), mModel.customAccentColor));
-        logoPill.setPadding(dp(7), dp(2), dp(8), dp(2));
+        logoPill.setBackground(roundedRect(hasBmp ? 0xDDFFFFFF : 0xAA000000, 5, dp(1), mModel.customAccentColor));
+        logoPill.setPadding(dp(6), dp(3), dp(8), dp(3));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(0, 0, 0, dp(4));
         logoPill.setLayoutParams(lp);
 
-        ImageView shieldIv = new ImageView(this);
-        shieldIv.setImageResource(R.drawable.watermark_shield);
-        logoPill.addView(shieldIv, new LinearLayout.LayoutParams(dp(12), dp(12)));
+        if (hasBmp) {
+            ImageView logoIv = new ImageView(this);
+            logoIv.setImageBitmap(mModel.brandLogoBitmap);
+            logoIv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            logoPill.addView(logoIv, new LinearLayout.LayoutParams(dp(26), dp(22)));
+        } else {
+            ImageView shieldIv = new ImageView(this);
+            shieldIv.setImageResource(R.drawable.watermark_shield);
+            logoPill.addView(shieldIv, new LinearLayout.LayoutParams(dp(12), dp(12)));
+        }
 
-        TextView tv = new TextView(this);
-        tv.setText(" " + mModel.brandLogoText.trim());
-        tv.setTextSize(11.5f);
-        tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setTextColor(0xFFFFFFFF);
-        logoPill.addView(tv);
+        if (hasText) {
+            TextView tv = new TextView(this);
+            tv.setText(" " + mModel.brandLogoText.trim());
+            tv.setTextSize(11.5f);
+            tv.setTypeface(Typeface.DEFAULT_BOLD);
+            tv.setTextColor(hasBmp ? 0xFF111111 : 0xFFFFFFFF);
+            logoPill.addView(tv);
+        }
         parent.addView(logoPill);
+    }
+
+    private View createQrWidgetColumn(int sizeDp) {
+        LinearLayout qrCol = new LinearLayout(this);
+        qrCol.setOrientation(LinearLayout.VERTICAL);
+        qrCol.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams qcLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        qcLp.setMargins(dp(8), 0, 0, 0);
+        qrCol.setLayoutParams(qcLp);
+
+        View qrTile = OriginalDialogs.createGeoStampQrTileView(this, sizeDp, mModel.getGoogleMapsUrl());
+        qrCol.addView(qrTile, new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
+
+        TextView qrLbl = createShadowText("SCAN MAPS", 8f, true, sizeDp + 12);
+        qrLbl.setPadding(0, dp(2), 0, 0);
+        qrCol.addView(qrLbl);
+        mActiveStampQrWidget = qrCol;
+        return qrCol;
     }
 
     private View createMiniGpsMapCard(int sizeDp) {
         FrameLayout mapCard = new FrameLayout(this);
-        mapCard.setBackground(roundedRect(0xFFFFFFFF, 6, dp(1.5f), 0xFFFFFFFF));
-        mapCard.setPadding(dp(2), dp(2), dp(2), dp(2));
         LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp));
         mLp.setMargins(dp(8), 0, 0, 0);
         mapCard.setLayoutParams(mLp);
 
-        View mapCanvasView = new View(this) {
-            private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final View mapCanvasView = new View(this) {
             @Override
             protected void onDraw(Canvas c) {
                 super.onDraw(c);
-                int w = getWidth();
-                int h = getHeight();
-                p.setStyle(Paint.Style.FILL);
-                p.setColor(0xFFEEF2F6);
-                c.drawRect(0, 0, w, h, p);
-                p.setColor(0xFFDCE6EE);
-                c.drawRect(0, h * 0.15f, w * 0.42f, h * 0.55f, p);
-                c.drawRect(w * 0.58f, h * 0.45f, w, h * 0.85f, p);
-                p.setColor(0xFFFFFFFF);
-                p.setStrokeWidth(dp(3));
-                c.drawLine(0, h * 0.35f, w, h * 0.35f, p);
-                c.drawLine(w * 0.48f, 0, w * 0.48f, h, p);
-                c.drawLine(0, h * 0.72f, w, h * 0.55f, p);
-                // Blue GPS Location Pin
-                float cx = w * 0.5f;
-                float cy = h * 0.40f;
-                p.setColor(0x330093FF);
-                c.drawCircle(cx, cy + dp(6), dp(8), p);
-                p.setColor(0xFF0093FF);
-                c.drawCircle(cx, cy, dp(8), p);
-                p.setColor(0xFFFFFFFF);
-                c.drawCircle(cx, cy, dp(3.5f), p);
+                OriginalDialogs.drawGoogleMapThumbnailCanvas(c, MainActivity.this, getWidth(), getHeight(), 6f, mModel);
             }
         };
         mapCard.addView(mapCanvasView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        TextView cityTv = new TextView(this);
-        cityTv.setText("GPS Map");
-        cityTv.setTextSize(8.5f);
-        cityTv.setTypeface(Typeface.DEFAULT_BOLD);
-        cityTv.setTextColor(0xFF333333);
-        cityTv.setGravity(Gravity.CENTER);
-        cityTv.setBackgroundColor(0xCCFFFFFF);
-        FrameLayout.LayoutParams cLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cLp.gravity = Gravity.BOTTOM;
-        mapCard.addView(cityTv, cLp);
+        OriginalDialogs.ensureLiveMapTileLoaded(this, mModel, new Runnable() {
+            @Override
+            public void run() {
+                mapCanvasView.invalidate();
+                if (mWatermarkCardContainer != null) mWatermarkCardContainer.invalidate();
+                if (mTopLeftMapWidget != null) mTopLeftMapWidget.invalidate();
+            }
+        });
+
+        mActiveStampMapWidget = mapCard;
         return mapCard;
     }
 
     private void appendOptionalMiniMapRow(LinearLayout parent) {
-        if (!mModel.showMap) return;
+        String activeId = (mModel.activeTemplate != null) ? mModel.activeTemplate.id : "34";
+        boolean topLeftActive = (mTopLeftMapWidget != null && mTopLeftMapWidget.getVisibility() == View.VISIBLE
+                && ("21".equals(activeId) || "20".equals(activeId) || "120".equals(activeId)));
+        boolean showInlineMap = mModel.showMap && !topLeftActive;
+        if (!showInlineMap && !mModel.showQrCode) return;
         LinearLayout mapRow = new LinearLayout(this);
         mapRow.setOrientation(LinearLayout.HORIZONTAL);
         mapRow.setGravity(Gravity.CENTER_VERTICAL);
         mapRow.setPadding(0, dp(4), 0, 0);
-        View card = createMiniGpsMapCard(54);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(54), dp(54));
-        card.setLayoutParams(lp);
-        mapRow.addView(card);
+        if (showInlineMap) {
+            View card = createMiniGpsMapCard(64);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(64), dp(64));
+            if (mModel.showQrCode) lp.setMargins(0, 0, dp(8), 0);
+            card.setLayoutParams(lp);
+            mapRow.addView(card);
+        }
+        if (mModel.showQrCode) {
+            View qrCol = createQrWidgetColumn(54);
+            LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            qrCol.setLayoutParams(qLp);
+            mapRow.addView(qrCol);
+        }
         parent.addView(mapRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
@@ -2202,8 +3177,9 @@ public class MainActivity extends Activity {
         tv.setSingleLine(false);
         tv.setEllipsize(null);
         if (bold) tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setTextColor(0xFFFFFFFF);
-        tv.setShadowLayer(3.5f, 0f, 1.2f, 0xDD000000);
+        int txtCol = mModel.getStampTextColor(0xFFFFFFFF);
+        tv.setTextColor(txtCol);
+        tv.setShadowLayer(3.5f, 0f, 1.2f, mModel.getStampShadowColor(txtCol));
         tv.setMaxWidth(dp(maxWidthDp));
         tv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return tv;
@@ -2237,6 +3213,11 @@ public class MainActivity extends Activity {
     }
 
     private void appendOptionalWorkAndNoteLines(LinearLayout parent, int maxWidthDp, boolean includeProjectLine, boolean includeNoteLine) {
+        if (mModel.showCompany && mModel.companyName != null && !mModel.companyName.trim().isEmpty()) {
+            TextView compTv = createShadowText("Company: " + mModel.companyName.trim(), 12.5f, false, maxWidthDp);
+            compTv.setPadding(0, dp(2), 0, 0);
+            parent.addView(compTv);
+        }
         if (includeProjectLine && mModel.showProject && mModel.projectName != null && !mModel.projectName.trim().isEmpty()) {
             TextView projTv = createShadowText("Project: " + mModel.projectName.trim(), 12.5f, false, maxWidthDp);
             projTv.setPadding(0, dp(2), 0, 0);
@@ -2250,16 +3231,30 @@ public class MainActivity extends Activity {
         String activeId = mModel.activeTemplate != null ? mModel.activeTemplate.id : "";
         if (!"dasher01".equals(activeId) && !"service01".equals(activeId)
                 && mModel.showInspector && mModel.inspectorName != null && !mModel.inspectorName.trim().isEmpty()) {
-            TextView inspTv = createShadowText("By: " + mModel.inspectorName.trim(), 12.5f, false, maxWidthDp);
+            TextView inspTv = createShadowText("Name: " + mModel.inspectorName.trim(), 12.5f, false, maxWidthDp);
             inspTv.setPadding(0, dp(2), 0, 0);
             parent.addView(inspTv);
         }
+        if (mModel.showStyledNote && mModel.styledNoteText != null && !mModel.styledNoteText.trim().isEmpty()) {
+            TextView stTv = new TextView(this);
+            stTv.setText("✦ " + mModel.styledNoteText.trim());
+            stTv.setTextSize(12f);
+            stTv.setTypeface(Typeface.DEFAULT_BOLD);
+            stTv.setTextColor(mModel.getStampTextColor(0xFFFFFFFF));
+            stTv.setBackground(roundedRect(0xAA000000, 4, dp(1), mModel.customAccentColor));
+            stTv.setPadding(dp(6), dp(2), dp(6), dp(2));
+            LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            stLp.setMargins(0, dp(3), 0, 0);
+            parent.addView(stTv, stLp);
+        }
         if (includeNoteLine && mModel.showNotes && mModel.customNote != null && !mModel.customNote.trim().isEmpty()) {
-            TextView noteTv = createShadowText("Note: " + mModel.customNote.trim(), 12.5f, false, maxWidthDp);
+            TextView noteTv = createShadowText("Notes: " + mModel.customNote.trim(), 12.5f, false, maxWidthDp);
             noteTv.setPadding(0, dp(2), 0, 0);
             parent.addView(noteTv);
         }
         for (int i = 0; i < mModel.customExtraFields.size(); i++) {
+            boolean en = (i < mModel.customExtraEnabled.size()) ? mModel.customExtraEnabled.get(i) : true;
+            if (!en) continue;
             TextView exTv = createShadowText(mModel.customExtraFields.get(i), 12.5f, false, maxWidthDp);
             exTv.setPadding(0, dp(2), 0, 0);
             parent.addView(exTv);
@@ -2290,9 +3285,9 @@ public class MainActivity extends Activity {
     }
 
     private LinearLayout createRedBulletRow(String text) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout row = createHorizontalStampLayout();
         row.setPadding(0, dp(2.5f), 0, 0);
+        row.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         View bullet = new View(this);
         bullet.setBackgroundColor(0xFFFF2D20);
@@ -2304,19 +3299,21 @@ public class MainActivity extends Activity {
         tv.setText(text);
         tv.setTextSize(12f);
         tv.setSingleLine(false);
-        tv.setTextColor(0xFFFFFFFF);
+        tv.setEllipsize(null);
+        tv.setTextColor(mModel.getStampTextColor(0xFFFFFFFF));
         row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         return row;
     }
 
     private TextView addDarkTableRow(LinearLayout parent, String label, String value) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout row = createHorizontalStampLayout();
         row.setPadding(0, dp(1.5f), 0, dp(1.5f));
+        row.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView lTv = new TextView(this);
         lTv.setText(label);
         lTv.setTextSize(11.5f);
+        lTv.setSingleLine(false);
         lTv.setTextColor(0xFF444444);
         row.addView(lTv, new LinearLayout.LayoutParams(dp(68), ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -2330,8 +3327,9 @@ public class MainActivity extends Activity {
         vTv.setText(value);
         vTv.setTextSize(11.5f);
         vTv.setSingleLine(false);
+        vTv.setEllipsize(null);
         vTv.setTypeface(Typeface.DEFAULT_BOLD);
-        vTv.setTextColor(0xFF111111);
+        vTv.setTextColor(mModel.customTextColor != 0 ? mModel.customTextColor : 0xFF111111);
         row.addView(vTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         parent.addView(row);
@@ -2349,6 +3347,25 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this) {
             private final Paint divPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int unconstrainedHeightSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+                super.onMeasure(widthMeasureSpec, unconstrainedHeightSpec);
+                int maxH = getMeasuredHeight();
+                int padH = getPaddingTop() + getPaddingBottom();
+                for (int i = 0; i < getChildCount(); i++) {
+                    View c = getChildAt(i);
+                    if (c == null || c.getVisibility() == View.GONE) continue;
+                    LayoutParams lp = (LayoutParams) c.getLayoutParams();
+                    int topM = (lp != null) ? lp.topMargin : 0;
+                    int botM = (lp != null) ? lp.bottomMargin : 0;
+                    int ch = padH + c.getMeasuredHeight() + topM + botM;
+                    if (ch > maxH) maxH = ch;
+                }
+                if (maxH > getMeasuredHeight()) {
+                    setMeasuredDimension(getMeasuredWidth(), maxH);
+                }
+            }
+            @Override
             protected void dispatchDraw(Canvas canvas) {
                 super.dispatchDraw(canvas);
                 divPaint.setColor(greenColor);
@@ -2357,11 +3374,14 @@ public class MainActivity extends Activity {
             }
         };
         row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setClipChildren(false);
+        row.setClipToPadding(false);
+        row.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView lTv = new TextView(this);
         lTv.setText(label);
         lTv.setTextSize(11.5f);
-        lTv.setTextColor(0xFFE0F2F1);
+        lTv.setTextColor(mModel.customTextColor != 0 ? mModel.customTextColor : 0xFFE0F2F1);
         lTv.setPadding(dp(6), dp(3.5f), dp(4), dp(3.5f));
         row.addView(lTv, new LinearLayout.LayoutParams(divX, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -2369,7 +3389,7 @@ public class MainActivity extends Activity {
         vTv.setText(value);
         vTv.setTextSize(11.5f);
         vTv.setSingleLine(false);
-        vTv.setTextColor(0xFFFFFFFF);
+        vTv.setTextColor(mModel.getStampTextColor(0xFFFFFFFF));
         vTv.setPadding(dp(6), dp(3.5f), dp(6), dp(3.5f));
         row.addView(vTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -2380,6 +3400,7 @@ public class MainActivity extends Activity {
 
     private void updateClockTexts() {
         Date now = new Date();
+        String activeId = (mModel.activeTemplate != null) ? mModel.activeTemplate.id : "34";
         if (mLiveBigClockTv != null) {
             Typeface tf = (mModel.clockFontIndex == 1) ? mFontSegment
                     : ((mModel.clockFontIndex == 2) ? mFontMono : mFontBebas);
@@ -2388,16 +3409,16 @@ public class MainActivity extends Activity {
             mLiveBigClockTv.setText(clockStr);
 
             // Auto-size big clock when seconds / AM-PM are active so adjacent date/map columns never get pushed off-screen
-            String id = (mModel.activeTemplate != null) ? mModel.activeTemplate.id : "34";
-            boolean isMap01 = "map01".equals(id) || ("34".equals(id) && mModel.showMap);
+            String id = activeId;
+            boolean hasSide = mModel.showMap || mModel.showQrCode || ("gps_compass".equals(id) && mModel.showCompass);
             float targetSp = 0f;
-            if ("34".equals(id) || "map01".equals(id)) {
+            if ("34".equals(id) || "map01".equals(id) || id.startsWith("gps_")) {
                 if (clockStr.length() > 8) {
-                    targetSp = isMap01 ? 18.5f : 24f;
+                    targetSp = hasSide ? 18.5f : 24f;
                 } else if (clockStr.length() > 5) {
-                    targetSp = isMap01 ? 21.5f : 28f;
+                    targetSp = hasSide ? 21.5f : 28f;
                 } else {
-                    targetSp = isMap01 ? 26f : 34f;
+                    targetSp = hasSide ? 26f : 34f;
                 }
             } else if ("43".equals(id) && clockStr.length() > 8) {
                 targetSp = 21f;
@@ -2424,9 +3445,23 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean isTouchInsideView(View target, float rawX, float rawY) {
+        if (target == null || target.getVisibility() != View.VISIBLE || !target.isAttachedToWindow()) {
+            return false;
+        }
+        int[] loc = new int[2];
+        target.getLocationOnScreen(loc);
+        float scale = (mWatermarkCardContainer != null) ? mWatermarkCardContainer.getScaleX() : 1f;
+        float w = target.getWidth() * scale;
+        float h = target.getHeight() * scale;
+        int pad = dp(6);
+        return rawX >= (loc[0] - pad) && rawX <= (loc[0] + w + pad)
+                && rawY >= (loc[1] - pad) && rawY <= (loc[1] + h + pad);
+    }
+
     private void setupDraggableAndClickableWatermark(final View wmView) {
         wmView.setOnTouchListener(new View.OnTouchListener() {
-            private float dX, dY;
+            private float startDragX, startDragY;
             private float downRawX, downRawY;
             private boolean dragged;
 
@@ -2434,8 +3469,8 @@ public class MainActivity extends Activity {
             public boolean onTouch(View view, MotionEvent event) {
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
-                        dX = view.getTranslationX() - event.getRawX();
-                        dY = view.getTranslationY() - event.getRawY();
+                        startDragX = mStampDragOffsetX;
+                        startDragY = mStampDragOffsetY;
                         downRawX = event.getRawX();
                         downRawY = event.getRawY();
                         dragged = false;
@@ -2443,20 +3478,28 @@ public class MainActivity extends Activity {
                     case MotionEvent.ACTION_MOVE:
                         float moveX = Math.abs(event.getRawX() - downRawX);
                         float moveY = Math.abs(event.getRawY() - downRawY);
-                        if (moveX > dp(8) || moveY > dp(8)) {
+                        if (moveX > dp(6) || moveY > dp(6)) {
                             dragged = true;
-                            view.setTranslationX(event.getRawX() + dX);
-                            view.setTranslationY(event.getRawY() + dY);
+                            mStampDragOffsetX = startDragX + (event.getRawX() - downRawX);
+                            mStampDragOffsetY = startDragY + (event.getRawY() - downRawY);
+                            applyWatermarkScreenPositionImmediate();
                         }
                         return true;
                     case MotionEvent.ACTION_UP:
                         if (!dragged) {
-                            OriginalDialogs.showEditStampSheet(MainActivity.this, mModel, new Runnable() {
+                            final Runnable rebuildCb = new Runnable() {
                                 @Override
                                 public void run() {
                                     rebuildWatermarkOverlay();
                                 }
-                            });
+                            };
+                            if (isTouchInsideView(mActiveStampQrWidget, event.getRawX(), event.getRawY())) {
+                                OriginalDialogs.showQrCodeGoogleMapsDialog(MainActivity.this, mModel, rebuildCb);
+                            } else if (isTouchInsideView(mActiveStampMapWidget, event.getRawX(), event.getRawY())) {
+                                OriginalDialogs.showInteractiveGpsMapDialog(MainActivity.this, mModel, rebuildCb);
+                            } else {
+                                OriginalDialogs.showEditStampSheet(MainActivity.this, mModel, rebuildCb);
+                            }
                         }
                         return true;
                 }
@@ -2467,22 +3510,40 @@ public class MainActivity extends Activity {
 
     private void updateZoomPillsUI() {
         float[] zoomVals = new float[]{2.0f, 1.0f, 0.6f};
-        String[] baseLabels = new String[]{"2", "1", ".6"};
+        String[] baseLabels = new String[]{"2", "1.0", ".6"};
+        int activeIdx = 2; // default .6
+        if (mModel.zoomLevel >= 1.45f) {
+            activeIdx = 0; // 2x
+        } else if (mModel.zoomLevel >= 0.80f) {
+            activeIdx = 1; // 1.0x
+        }
         for (int i = 0; i < 3; i++) {
             if (mZoomPills[i] == null) continue;
-            boolean sel = Math.abs(mModel.zoomLevel - zoomVals[i]) < 0.05f;
-            mZoomPills[i].setText(sel ? (baseLabels[i] + "x") : baseLabels[i]);
-            mZoomPills[i].setBackground(roundedRect(0x66000000, 14, sel ? dp(1.5f) : 0, 0xFFFFFFFF));
+            boolean sel = (i == activeIdx);
+            if (sel && Math.abs(mModel.zoomLevel - zoomVals[i]) >= 0.08f) {
+                mZoomPills[i].setText(String.format(Locale.US, "%.1fx", mModel.zoomLevel));
+            } else {
+                mZoomPills[i].setText(sel ? (baseLabels[i] + "x") : (i == 1 ? "1x" : baseLabels[i]));
+            }
+            mZoomPills[i].setTextColor(CupertinoUi.BG_WHITE);
+            mZoomPills[i].setBackground(roundedRect(
+                    sel ? 0xCC111827 : 0x8C000000,
+                    17,
+                    dp(sel ? 2f : 1f),
+                    sel ? CupertinoUi.BG_WHITE : 0xBFFFFFFF));
         }
     }
 
     private void updateModeTabsUI() {
-        for (int i = 0; i < 3; i++) {
+        int activeTabIdx = mModel.cameraMode + 1; // 0(Video)->1, 1(Photo)->2, 2(Clock)->3
+        for (int i = 0; i < 5; i++) {
             if (mModeTabs[i] == null) continue;
-            boolean sel = (mModel.cameraMode == i);
-            mModeTabs[i].setTypeface(sel ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            mModeTabs[i].setTextColor(sel ? 0xFF222222 : 0xFF848484);
-            mModeDots[i].setVisibility(sel ? View.VISIBLE : View.INVISIBLE);
+            boolean sel = (i == activeTabIdx);
+            mModeTabs[i].setTypeface(Typeface.DEFAULT_BOLD);
+            mModeTabs[i].setTextColor(sel ? CupertinoUi.INK_PRIMARY : CupertinoUi.INK_MUTED);
+            if (mModeDots[i] != null) {
+                mModeDots[i].setVisibility(sel ? View.VISIBLE : View.INVISIBLE);
+            }
         }
 
         boolean recActive = (mIsRecordingVideo && mModel.cameraMode == 0);
@@ -2511,7 +3572,7 @@ public class MainActivity extends Activity {
             if (mModel.cameraMode == 0) {
                 mShootIv.setImageResource(R.drawable.cam_shoot_video);
             } else {
-                mShootIv.setImageResource(R.drawable.cam_shoot);
+                mShootIv.setImageResource(R.drawable.ic_shutter_photo_white_ring);
             }
         }
     }
@@ -2522,40 +3583,44 @@ public class MainActivity extends Activity {
         int rootH = mRootLayout.getHeight();
         if (rootW <= 0 || rootH <= 0) return;
 
-        int topH = dp(56);
-        int modeH = dp(38);
-        int minBottomH = dp(104);
-        int maxAvailVfH = Math.max(dp(240), rootH - topH - modeH - minBottomH);
+        int topH = dp(52);
+        int insetH = mRootLayout.getPaddingTop() + mRootLayout.getPaddingBottom();
+        int fullCenterH = (mCenterHost.getHeight() > 0)
+                ? mCenterHost.getHeight()
+                : Math.max(dp(320), rootH - insetH - topH);
+
+        LinearLayout.LayoutParams chLp = (LinearLayout.LayoutParams) mCenterHost.getLayoutParams();
+        if (chLp.height != 0 || chLp.weight != 1f) {
+            chLp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            chLp.height = 0;
+            chLp.weight = 1f;
+            mCenterHost.setLayoutParams(chLp);
+        }
 
         int targetVfW = rootW;
         int targetVfH;
         if (mModel.aspectRatioMode == 2) {
-            // 1:1 Square
-            targetVfH = Math.min(maxAvailVfH, rootW);
+            // 1:1 Square flush above Cupertino white dock
+            targetVfH = Math.min(fullCenterH, rootW);
         } else if (mModel.aspectRatioMode == 0) {
-            // 4:3 Standard (portrait 3:4 -> height = width * 4 / 3)
-            targetVfH = Math.min(maxAvailVfH, Math.round(rootW * 4f / 3f));
+            // 4:3 Standard flush above Cupertino white dock
+            targetVfH = Math.min(fullCenterH, Math.round(rootW * 4f / 3f));
         } else {
-            // 16:9 or Full
-            targetVfH = maxAvailVfH;
-        }
-
-        LinearLayout.LayoutParams chLp = (LinearLayout.LayoutParams) mCenterHost.getLayoutParams();
-        if (chLp.height != targetVfH || chLp.weight != 0f) {
-            chLp.width = ViewGroup.LayoutParams.MATCH_PARENT;
-            chLp.height = targetVfH;
-            chLp.weight = 0f;
-            mCenterHost.setLayoutParams(chLp);
+            // 16:9 or Full Screen (Default matching PROTOTYPE2)
+            targetVfH = fullCenterH;
         }
 
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mViewfinderContainer.getLayoutParams();
-        if (lp.width != targetVfW || lp.height != targetVfH) {
+        int targetGravity = (mModel.aspectRatioMode == 3 || mModel.aspectRatioMode == 1)
+                ? Gravity.FILL : (Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        if (lp.width != targetVfW || lp.height != targetVfH || lp.gravity != targetGravity) {
             lp.width = targetVfW;
             lp.height = targetVfH;
-            lp.gravity = Gravity.CENTER;
+            lp.gravity = targetGravity;
             mViewfinderContainer.setLayoutParams(lp);
         }
 
+        rebuildWatermarkOverlay();
         configureTextureViewTransform(targetVfW, targetVfH);
         if (mGridLevelerView != null) mGridLevelerView.invalidate();
     }
@@ -2588,26 +3653,30 @@ public class MainActivity extends Activity {
         if (mTextureView == null || !mTextureView.isAvailable()) return false;
         Bitmap raw = mTextureView.getBitmap(targetW, targetH);
         if (raw == null) return false;
+        try {
+            int uprightBufW = Math.min(mPreviewBufferWidth, mPreviewBufferHeight);
+            int uprightBufH = Math.max(mPreviewBufferWidth, mPreviewBufferHeight);
+            float bufferRatio = (uprightBufW > 0 && uprightBufH > 0)
+                    ? ((float) uprightBufH / (float) uprightBufW) : (4f / 3f);
+            float targetRatio = (float) targetH / (float) Math.max(1, targetW);
 
-        int uprightBufW = Math.min(mPreviewBufferWidth, mPreviewBufferHeight);
-        int uprightBufH = Math.max(mPreviewBufferWidth, mPreviewBufferHeight);
-        float bufferRatio = (uprightBufW > 0 && uprightBufH > 0)
-                ? ((float) uprightBufH / (float) uprightBufW) : (4f / 3f);
-        float targetRatio = (float) targetH / (float) Math.max(1, targetW);
-
-        android.graphics.Matrix m = new android.graphics.Matrix();
-        float cx = targetW / 2f;
-        float cy = targetH / 2f;
-        if (Math.abs(targetRatio - bufferRatio) >= 0.01f) {
-            if (targetRatio > bufferRatio) {
-                m.postScale(targetRatio / bufferRatio, 1.0f, cx, cy);
-            } else {
-                m.postScale(1.0f, bufferRatio / targetRatio, cx, cy);
+            mCameraDrawMatrix.reset();
+            float cx = targetW / 2f;
+            float cy = targetH / 2f;
+            if (Math.abs(targetRatio - bufferRatio) >= 0.01f) {
+                if (targetRatio > bufferRatio) {
+                    mCameraDrawMatrix.postScale(targetRatio / bufferRatio, 1.0f, cx, cy);
+                } else {
+                    mCameraDrawMatrix.postScale(1.0f, bufferRatio / targetRatio, cx, cy);
+                }
+            }
+            destCanvas.drawBitmap(raw, mCameraDrawMatrix, mCameraDrawPaint);
+            return true;
+        } finally {
+            if (!raw.isRecycled()) {
+                raw.recycle();
             }
         }
-        Paint p = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
-        destCanvas.drawBitmap(raw, m, p);
-        return true;
     }
 
     // =========================================================================================
@@ -2615,6 +3684,16 @@ public class MainActivity extends Activity {
     // =========================================================================================
     private void onShutterButtonClicked() {
         if (mCountdownActive) return;
+
+        FirebaseAnalyticsManager.logButtonClick("btn_shutter", "mode", String.valueOf(mModel.cameraMode));
+        FirebaseAnalyticsManager.logCameraCapture(
+            mModel.cameraMode == 0 ? "video" : (mModel.cameraMode == 2 ? "attendance" : "photo"),
+            mModel.resolutionLabel != null ? mModel.resolutionLabel : "FHD 1080P",
+            String.valueOf(mModel.aspectRatioMode),
+            mModel.activeTemplate != null ? mModel.activeTemplate.name : "Watermark"
+        );
+        AppPerformanceAndMemoryTracker.recordTaskEvent("camera_shutter", "capture", "mode_" + mModel.cameraMode, getTaskId());
+        AppPerformanceAndMemoryTracker.recordMemorySnapshot("camera_capture_mode_" + mModel.cameraMode);
 
         if (mModel.cameraMode == 0) {
             if (!mIsRecordingVideo) {
@@ -2634,6 +3713,9 @@ public class MainActivity extends Activity {
     }
 
     private void runCountdownStep(final int remaining) {
+        if (!mCountdownActive || isFinishing()) {
+            return;
+        }
         if (remaining <= 0) {
             mCountdownActive = false;
             if (mTimerCountdownTv != null) mTimerCountdownTv.setVisibility(View.GONE);
@@ -2654,39 +3736,62 @@ public class MainActivity extends Activity {
 
     private Bitmap captureFastWatermarkedVideoFrame() {
         try {
-            int outW = 480;
-            int outH = 640;
-            Bitmap frame = Bitmap.createBitmap(outW, outH, Bitmap.Config.RGB_565);
+            int outW = 720;
+            int outH = 960;
+            Bitmap frame = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888);
             Canvas c = new Canvas(frame);
 
-            if (!drawUnstretchedCameraFrame(c, outW, outH) && mViewfinderContainer != null && mViewfinderContainer.getChildCount() > 0) {
-                int vw = Math.max(1, mViewfinderContainer.getWidth());
-                int vh = Math.max(1, mViewfinderContainer.getHeight());
-                c.save();
-                c.scale((float) outW / vw, (float) outH / vh);
-                mViewfinderContainer.getChildAt(0).draw(c);
-                c.restore();
+            if (!drawUnstretchedCameraFrame(c, outW, outH)) {
+                c.drawColor(0xFF000000);
             }
 
             if (mViewfinderContainer != null && mWatermarkCardContainer != null) {
                 int vw = Math.max(1, mViewfinderContainer.getWidth());
                 int vh = Math.max(1, mViewfinderContainer.getHeight());
                 float sx = (float) outW / vw;
-                float sy = (float) outH / vh;
 
                 c.save();
-                c.scale(sx, sy);
+                c.scale(sx, sx);
+                int virtW = vw;
+                int virtH = Math.round(outH / sx);
+
+                int cardW = mWatermarkCardContainer.getWidth();
+                int cardH = mWatermarkCardContainer.getHeight();
+                int pbW = (mPhotoByBadgeContainer != null) ? mPhotoByBadgeContainer.getWidth() : dp(64);
+                int pbH = (mPhotoByBadgeContainer != null) ? mPhotoByBadgeContainer.getHeight() : dp(28);
+                float s = mWatermarkCardContainer.getScaleX();
+                float scaledW = cardW * s;
+                float scaledH = cardH * s;
+
+                boolean rightAnchored = (mModel.stampPositionIndex == 1 || mModel.stampPositionIndex == 3);
+                boolean topAnchored = (mModel.stampPositionIndex == 2 || mModel.stampPositionIndex == 3);
+                float baseWmX = rightAnchored ? (virtW - scaledW - dp(6)) : dp(6);
+                float baseWmY = topAnchored ? dp(6) : (virtH - scaledH - dp(6));
+                float wmX = clampFloat(baseWmX + mStampDragOffsetX, dp(4), virtW - scaledW - dp(4));
+                float wmY = clampFloat(baseWmY + mStampDragOffsetY, dp(4), virtH - scaledH - dp(4));
 
                 c.save();
-                c.translate(mWatermarkCardContainer.getX(), mWatermarkCardContainer.getY());
-                c.scale(mWatermarkCardContainer.getScaleX(), mWatermarkCardContainer.getScaleY(),
-                        mWatermarkCardContainer.getPivotX(), mWatermarkCardContainer.getPivotY());
+                c.translate(wmX, wmY);
+                c.scale(s, s, 0f, 0f);
                 mWatermarkCardContainer.draw(c);
                 c.restore();
 
-                if (mPhotoByBadgeContainer != null && mPhotoByBadgeContainer.getVisibility() == View.VISIBLE) {
+                if (mTopLeftMapWidget != null && mTopLeftMapWidget.getVisibility() == View.VISIBLE) {
+                    int mw = mTopLeftMapWidget.getWidth() > 0 ? mTopLeftMapWidget.getWidth() : dp(94);
+                    int mh = mTopLeftMapWidget.getHeight() > 0 ? mTopLeftMapWidget.getHeight() : dp(94);
+                    float mx = (mModel.stampPositionIndex == 2) ? (virtW - mw - dp(10)) : dp(10);
+                    float my = dp(10);
                     c.save();
-                    c.translate(mPhotoByBadgeContainer.getX(), mPhotoByBadgeContainer.getY());
+                    c.translate(mx, my);
+                    OriginalDialogs.drawGoogleMapThumbnailCanvas(c, MainActivity.this, mw, mh, 6f, mModel);
+                    c.restore();
+                }
+
+                if (mPhotoByBadgeContainer != null && mPhotoByBadgeContainer.getVisibility() == View.VISIBLE) {
+                    float pbX = (mModel.stampPositionIndex == 1) ? dp(6) : (virtW - pbW - dp(6));
+                    float pbY = virtH - pbH - dp(6);
+                    c.save();
+                    c.translate(pbX, pbY);
                     mPhotoByBadgeContainer.draw(c);
                     c.restore();
                 }
@@ -2698,7 +3803,7 @@ public class MainActivity extends Activity {
                     p.setTypeface(mFontMono);
                     p.setShadowLayer(3f, 0f, 1f, 0xCC000000);
                     c.save();
-                    c.translate(vw - dp(12), vh * 0.65f);
+                    c.translate(virtW - dp(10), virtH - pbH - dp(16));
                     c.rotate(-90f);
                     c.drawText("Photo Code: " + mModel.currentPhotoCode, 0, 0, p);
                     c.restore();
@@ -2713,20 +3818,37 @@ public class MainActivity extends Activity {
     }
 
     private void startVideoRecording() {
-        playShutterSound();
-        mIsRecordingVideo = true;
-        mVideoStartTimeMs = System.currentTimeMillis();
-        mRecordedVideoFrames.clear();
+        if (mIsRecordingVideo) return;
+        if (Build.VERSION.SDK_INT >= 23
+                && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+                && !mPendingVideoStartAfterMicPermission) {
+            mPendingVideoStartAfterMicPermission = true;
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 102);
+            return;
+        }
+        mPendingVideoStartAfterMicPermission = false;
+        startVideoRecordingInternal();
+    }
 
+    private void startVideoRecordingInternal() {
+        if (mIsRecordingVideo) return;
+        File dir = new File(getFilesDir(), "timenow_photos");
+        if (!dir.exists()) dir.mkdirs();
+        mVideoStartTimeMs = System.currentTimeMillis();
+        mCurrentVideoFile = new File(dir, "TN_VID_" + mVideoStartTimeMs + ".mp4");
+        if (!mVideoRecorderEngine.start(this, mCurrentVideoFile, 720, 960)) {
+            Toast.makeText(this, "Unable to initialize video recorder", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        mIsRecordingVideo = true;
+        if (!mVideoAdSuppressed) {
+            mVideoAdSuppressed = true;
+            AdsManager.pushAdSuppression();
+        }
         if (mRecordDurationTv != null) {
             mRecordDurationTv.setText("00:01");
         }
         updateModeTabsUI();
-
-        File dir = new File(getFilesDir(), "timenow_photos");
-        if (!dir.exists()) dir.mkdirs();
-        mCurrentVideoFile = new File(dir, "TN_VID_" + mVideoStartTimeMs + ".mp4");
-
         mUiHandler.removeCallbacks(mVideoFrameSampler);
         mUiHandler.post(mVideoFrameSampler);
     }
@@ -2734,127 +3856,62 @@ public class MainActivity extends Activity {
     private void stopVideoRecording() {
         if (!mIsRecordingVideo) return;
         mIsRecordingVideo = false;
+        if (mVideoAdSuppressed) {
+            mVideoAdSuppressed = false;
+            AdsManager.popAdSuppression();
+        }
         mUiHandler.removeCallbacks(mVideoFrameSampler);
+        Bitmap lastFrame = captureFastWatermarkedVideoFrame();
+        if (lastFrame != null) {
+            mVideoRecorderEngine.submitFrame(lastFrame);
+        }
         playShutterSound();
-
-        final int durationSec = Math.max(1, (int) ((System.currentTimeMillis() - mVideoStartTimeMs) / 1000L));
         updateModeTabsUI();
 
-        while (mRecordedVideoFrames.size() < 6) {
-            Bitmap extra = captureFastWatermarkedVideoFrame();
-            if (extra != null) {
-                mRecordedVideoFrames.add(extra);
-            } else {
-                break;
+        mVideoRecorderEngine.stop(new VideoRecorderEngine.CompletionCallback() {
+            @Override
+            public void onRecordingSaved(final File mp4File, final Bitmap previewThumb, final int durationSec) {
+                if (isFinishing() || isDestroyed()) {
+                    if (previewThumb != null && !previewThumb.isRecycled()) previewThumb.recycle();
+                    return;
+                }
+                if (previewThumb != null) {
+                    WatermarkModel.CapturedPhoto saved = mModel.saveCapturedVideo(
+                            MainActivity.this, previewThumb, mp4File, durationSec);
+                    if (saved != null && mPreviewThumbIv != null) {
+                        mPreviewThumbIv.setImageBitmap(previewThumb);
+                        mAntiCodeVerticalTv.setText("Photo Code: " + mModel.currentPhotoCode);
+                    }
+                }
+                exportRecordedMp4InBackground(mp4File);
+                AdsManager.onMediaSaved(MainActivity.this, null);
             }
-        }
 
-        final List<Bitmap> framesCopy = new ArrayList<Bitmap>(mRecordedVideoFrames);
-        Bitmap thumbBmp = !framesCopy.isEmpty()
-                ? framesCopy.get(framesCopy.size() - 1).copy(Bitmap.Config.RGB_565, true)
-                : captureFastWatermarkedVideoFrame();
-
-        if (thumbBmp != null) {
-            WatermarkModel.CapturedPhoto saved = mModel.saveCapturedVideoWithFrames(
-                    this, thumbBmp, framesCopy, mCurrentVideoFile, durationSec);
-            if (saved != null && mPreviewThumbIv != null) {
-                mPreviewThumbIv.setImageBitmap(thumbBmp);
-                mAntiCodeVerticalTv.setText("Photo Code: " + mModel.currentPhotoCode);
+            @Override
+            public void onRecordingFailed(String errorMsg) {
+                Log.w("MainActivity", "Video recording failed: " + errorMsg);
+                if (!isFinishing() && !isDestroyed()) {
+                    Toast.makeText(MainActivity.this, "Video save failed: " + errorMsg, Toast.LENGTH_SHORT).show();
+                }
             }
-        }
+        });
+    }
 
-        final File outMp4 = mCurrentVideoFile;
-        new Thread(new Runnable() {
+    private void exportRecordedMp4InBackground(final File mp4File) {
+        if (mp4File == null || !mp4File.exists() || mp4File.length() <= 0) {
+            return;
+        }
+        mIoExecutor.execute(new Runnable() {
             @Override
             public void run() {
-                encodeWatermarkedMp4InBackground(framesCopy, outMp4);
-            }
-        }).start();
-    }
-
-    private void encodeWatermarkedMp4InBackground(List<Bitmap> frames, File outFile) {
-        if (outFile == null || frames == null || frames.isEmpty()) return;
-        MediaCodec encoder = null;
-        MediaMuxer muxer = null;
-        Surface inputSurface = null;
-        boolean muxerStarted = false;
-        try {
-            int width = 480;
-            int height = 640;
-            MediaFormat format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
-            format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-            format.setInteger(MediaFormat.KEY_BIT_RATE, 2000000);
-            format.setInteger(MediaFormat.KEY_FRAME_RATE, 8);
-            format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
-
-            encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
-            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-            inputSurface = encoder.createInputSurface();
-            encoder.start();
-
-            muxer = new MediaMuxer(outFile.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
-            MediaCodec.BufferInfo bufferInfo = new MediaCodec.BufferInfo();
-            int trackIndex = -1;
-            Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
-
-            for (int i = 0; i < frames.size(); i++) {
-                Bitmap b = frames.get(i);
-                if (b != null) {
-                    Canvas sc = inputSurface.lockCanvas(null);
-                    sc.drawBitmap(b, 0, 0, paint);
-                    inputSurface.unlockCanvasAndPost(sc);
-                }
-                trackIndex = drainEncoder(encoder, muxer, bufferInfo, trackIndex, muxerStarted, false);
-                if (trackIndex >= 0) muxerStarted = true;
-            }
-            encoder.signalEndOfInputStream();
-            drainEncoder(encoder, muxer, bufferInfo, trackIndex, muxerStarted, true);
-        } catch (Throwable t) {
-            try {
-                if (!outFile.exists() || outFile.length() == 0) {
-                    FileOutputStream fos = new FileOutputStream(outFile);
-                    frames.get(0).compress(Bitmap.CompressFormat.JPEG, 90, fos);
-                    fos.close();
-                }
-            } catch (Throwable ignored) {}
-        } finally {
-            try { if (encoder != null) { encoder.stop(); encoder.release(); } } catch (Throwable ignored) {}
-            try { if (inputSurface != null) inputSurface.release(); } catch (Throwable ignored) {}
-            try { if (muxer != null) { if (muxerStarted) muxer.stop(); muxer.release(); } } catch (Throwable ignored) {}
-        }
-    }
-
-    private int drainEncoder(MediaCodec encoder, MediaMuxer muxer, MediaCodec.BufferInfo bufferInfo,
-                             int trackIndex, boolean muxerStarted, boolean endOfStream) {
-        final int TIMEOUT_USEC = 10000;
-        while (true) {
-            int status = encoder.dequeueOutputBuffer(bufferInfo, TIMEOUT_USEC);
-            if (status == MediaCodec.INFO_TRY_AGAIN_LATER) {
-                if (!endOfStream) break;
-            } else if (status == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                MediaFormat newFormat = encoder.getOutputFormat();
-                trackIndex = muxer.addTrack(newFormat);
-                muxer.start();
-                muxerStarted = true;
-            } else if (status >= 0) {
-                ByteBuffer encodedData = encoder.getOutputBuffer(status);
-                if (encodedData != null) {
-                    if ((bufferInfo.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
-                        bufferInfo.size = 0;
-                    }
-                    if (bufferInfo.size != 0 && muxerStarted && trackIndex >= 0) {
-                        encodedData.position(bufferInfo.offset);
-                        encodedData.limit(bufferInfo.offset + bufferInfo.size);
-                        muxer.writeSampleData(trackIndex, encodedData, bufferInfo);
-                    }
-                    encoder.releaseOutputBuffer(status, false);
-                    if ((bufferInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                        break;
-                    }
+                try {
+                    WatermarkModel.exportVideoToSystemMediaStore(
+                            MainActivity.this, mp4File, "TimeNow_VID_" + System.currentTimeMillis() + ".mp4");
+                } catch (Throwable t) {
+                    Log.w("MainActivity", "Export MP4 warning: " + t.getMessage(), t);
                 }
             }
-        }
-        return trackIndex;
+        });
     }
 
     private Bitmap renderCurrentCompositeBitmap(int w, int h, Bitmap customBaseBmp) {
@@ -2863,22 +3920,71 @@ public class MainActivity extends Activity {
             baseBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             Canvas cleanCanvas = new Canvas(baseBmp);
             if (!drawUnstretchedCameraFrame(cleanCanvas, w, h)) {
-                mViewfinderContainer.getChildAt(0).draw(cleanCanvas);
+                cleanCanvas.drawColor(0xFF000000);
             }
         }
         Bitmap compositeBmp = baseBmp.copy(Bitmap.Config.ARGB_8888, true);
         Canvas compCanvas = new Canvas(compositeBmp);
 
+        int cardW = mWatermarkCardContainer.getWidth();
+        int cardH = mWatermarkCardContainer.getHeight();
+        int pbW = (mPhotoByBadgeContainer != null) ? mPhotoByBadgeContainer.getWidth() : dp(64);
+        int pbH = (mPhotoByBadgeContainer != null) ? mPhotoByBadgeContainer.getHeight() : dp(28);
+
+        float maxAvailW = Math.max(dp(180), w - pbW - dp(24));
+        float maxAvailH = Math.max(dp(140), h - dp(24));
+        float s = mModel.stampScale;
+        if (cardW > 0 && cardW * s > maxAvailW) {
+            s = Math.min(s, maxAvailW / (float) cardW);
+        }
+        if (cardH > 0 && cardH * s > maxAvailH) {
+            s = Math.min(s, maxAvailH / (float) cardH);
+        }
+
+        float scaledW = cardW * s;
+        float scaledH = cardH * s;
+        boolean rightAnchored = (mModel.stampPositionIndex == 1 || mModel.stampPositionIndex == 3);
+        boolean topAnchored = (mModel.stampPositionIndex == 2 || mModel.stampPositionIndex == 3);
+
+        // Flush at bottom-left by default ("mặc định căn lề trái sát chân ảnh"),
+        // plus user drag offset (mStampDragOffsetX, mStampDragOffsetY) so dragged stamp bakes at the moved position!
+        float baseWmX = rightAnchored ? (w - scaledW - dp(8)) : dp(8);
+        float baseWmY = topAnchored ? dp(8) : (h - scaledH - dp(6));
+        float dragOutX = mStampDragOffsetX;
+        float dragOutY = mStampDragOffsetY;
+        if (mDeviceOrientationDeg == 270) {
+            dragOutX = mStampDragOffsetY;
+            dragOutY = -mStampDragOffsetX;
+        } else if (mDeviceOrientationDeg == 90) {
+            dragOutX = -mStampDragOffsetY;
+            dragOutY = mStampDragOffsetX;
+        }
+        float wmX = clampFloat(baseWmX + dragOutX, dp(4), w - scaledW - dp(4));
+        float wmY = clampFloat(baseWmY + dragOutY, dp(4), h - scaledH - dp(4));
+
         compCanvas.save();
-        compCanvas.translate(mWatermarkCardContainer.getX(), mWatermarkCardContainer.getY());
-        compCanvas.scale(mWatermarkCardContainer.getScaleX(), mWatermarkCardContainer.getScaleY(),
-                mWatermarkCardContainer.getPivotX(), mWatermarkCardContainer.getPivotY());
+        compCanvas.translate(wmX, wmY);
+        compCanvas.scale(s, s, 0f, 0f);
         mWatermarkCardContainer.draw(compCanvas);
         compCanvas.restore();
 
-        if (mPhotoByBadgeContainer != null && mPhotoByBadgeContainer.getVisibility() == View.VISIBLE) {
+        if (mTopLeftMapWidget != null && mTopLeftMapWidget.getVisibility() == View.VISIBLE) {
+            int mw = mTopLeftMapWidget.getWidth() > 0 ? mTopLeftMapWidget.getWidth() : dp(94);
+            int mh = mTopLeftMapWidget.getHeight() > 0 ? mTopLeftMapWidget.getHeight() : dp(94);
+            float mx = (mModel.stampPositionIndex == 2) ? (w - mw - dp(10)) : dp(10);
+            float my = dp(10);
             compCanvas.save();
-            compCanvas.translate(mPhotoByBadgeContainer.getX(), mPhotoByBadgeContainer.getY());
+            compCanvas.translate(mx, my);
+            OriginalDialogs.drawGoogleMapThumbnailCanvas(compCanvas, this, mw, mh, 6f, mModel);
+            compCanvas.restore();
+        }
+
+        // Flush at bottom-right ("Photo by Time Now: Hiện thị và đóng sát chân bức ảnh căn lề phải")
+        if (mPhotoByBadgeContainer != null && mPhotoByBadgeContainer.getVisibility() == View.VISIBLE) {
+            float pbX = (mModel.stampPositionIndex == 1) ? dp(8) : (w - pbW - dp(8));
+            float pbY = h - pbH - dp(6);
+            compCanvas.save();
+            compCanvas.translate(pbX, pbY);
             mPhotoByBadgeContainer.draw(compCanvas);
             compCanvas.restore();
         }
@@ -2890,7 +3996,7 @@ public class MainActivity extends Activity {
             p.setTypeface(mFontMono);
             p.setShadowLayer(3f, 0f, 1f, 0xCC000000);
             compCanvas.save();
-            compCanvas.translate(w - dp(12), h * 0.65f);
+            compCanvas.translate(w - dp(10), h - pbH - dp(18));
             compCanvas.rotate(-90f);
             compCanvas.drawText("Photo Code: " + mModel.currentPhotoCode, 0, 0, p);
             compCanvas.restore();
@@ -2904,22 +4010,48 @@ public class MainActivity extends Activity {
         mShutterFlashView.setAlpha(0.85f);
         mShutterFlashView.animate().alpha(0f).setDuration(220).start();
 
-        int w = Math.max(720, mViewfinderContainer.getWidth());
-        int h = Math.max(960, mViewfinderContainer.getHeight());
+        int portW = Math.max(720, mViewfinderContainer.getWidth());
+        boolean isFullVf = (mModel.aspectRatioMode == 3 || mModel.aspectRatioMode == 1);
+        int rawVfH = Math.max(960, mViewfinderContainer.getHeight());
+        int portH = isFullVf ? Math.max(960, rawVfH - dp(164)) : rawVfH;
 
-        Bitmap cleanBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        Canvas cleanCanvas = new Canvas(cleanBmp);
+        Bitmap rawPortraitBmp = Bitmap.createBitmap(portW, portH, Bitmap.Config.ARGB_8888);
+        Canvas cleanCanvas = new Canvas(rawPortraitBmp);
 
-        if (!drawUnstretchedCameraFrame(cleanCanvas, w, h)) {
-            mViewfinderContainer.getChildAt(0).draw(cleanCanvas);
+        if (!drawUnstretchedCameraFrame(cleanCanvas, portW, portH)) {
+            cleanCanvas.drawColor(0xFF000000);
         }
 
-        Bitmap compositeBmp = renderCurrentCompositeBitmap(w, h, cleanBmp);
+        Bitmap cleanBmp = rawPortraitBmp;
+        if (mDeviceOrientationDeg == 270 || mDeviceOrientationDeg == 90) {
+            // Rotate captured photo into upright Landscape so width > height
+            // and stamp is baked horizontally at bottom-left & Photo by Time Now at bottom-right!
+            android.graphics.Matrix rotM = new android.graphics.Matrix();
+            rotM.postRotate(mDeviceOrientationDeg == 270 ? -90f : 90f);
+            cleanBmp = Bitmap.createBitmap(rawPortraitBmp, 0, 0, portW, portH, rotM, true);
+        }
+
+        Bitmap compositeBmp = renderCurrentCompositeBitmap(cleanBmp.getWidth(), cleanBmp.getHeight(), cleanBmp);
 
         WatermarkModel.CapturedPhoto saved = mModel.saveCapturedPhoto(this, compositeBmp, cleanBmp);
         if (saved != null && mPreviewThumbIv != null) {
+            com.nextai.camera.notifications.WorkNotificationAnalytics.logPhotoCapturedIfAttributed(
+                    this, mModel.activeTemplate != null ? mModel.activeTemplate.name : "Time&Location");
             mPreviewThumbIv.setImageBitmap(compositeBmp);
             mAntiCodeVerticalTv.setText("Photo Code: " + mModel.currentPhotoCode);
+            if (!mShownSessionRatePopup && mModel.capturedPhotos.size() >= 2) {
+                mShownSessionRatePopup = true;
+                mUiHandler.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (!isFinishing()) {
+                            OriginalDialogs.showRateUsGooglePlayDialog(MainActivity.this, mModel);
+                        }
+                    }
+                }, 600);
+            } else {
+                AdsManager.onMediaSaved(this, null);
+            }
         }
     }
 
@@ -2936,32 +4068,52 @@ public class MainActivity extends Activity {
                 });
                 mp.start();
             }
-        } catch (Throwable ignored) {}
+        } catch (Throwable soundErr) {
+            Log.w("MainActivity", "Shutter sound playback warning: " + soundErr.getMessage());
+        }
     }
 
     // =================================================================================
     // LIVE HARDWARE CAMERA2 ENGINE
     // =================================================================================
     private void requestCameraAndLocationPermissions() {
-        if (Build.VERSION.SDK_INT >= 23) {
-            if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED
-                    || checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
-                    || checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(new String[]{
-                    Manifest.permission.CAMERA,
-                    Manifest.permission.RECORD_AUDIO,
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-                }, 101);
-            }
+        if (Build.VERSION.SDK_INT < 23) return;
+        java.util.List<String> needed = new java.util.ArrayList<String>();
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.CAMERA);
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.RECORD_AUDIO);
+        }
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.ACCESS_FINE_LOCATION);
+            needed.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+        }
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS);
+        }
+        if (!needed.isEmpty()) {
+            requestPermissions(needed.toArray(new String[0]), 101);
         }
     }
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 102) {
+            boolean micGranted = grantResults != null && grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            mPendingVideoStartAfterMicPermission = false;
+            if (!micGranted) {
+                Toast.makeText(this, "Microphone permission denied — recording video without audio", Toast.LENGTH_SHORT).show();
+            }
+            startVideoRecordingInternal();
+            return;
+        }
         openCameraHardware();
         initLiveGpsListener();
+        com.nextai.camera.notifications.WorkNotificationScheduler.ensureScheduled(this);
     }
 
     private void openCameraHardware() {
@@ -2979,14 +4131,13 @@ public class MainActivity extends Activity {
                 Integer facing = cc.get(CameraCharacteristics.LENS_FACING);
                 if (facing != null && facing == targetFacing) {
                     selectedCamId = id;
-                    mSensorActiveArraySize = cc.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
-                    selectOptimalPreviewSize(cc);
+                    extractCameraCharacteristics(cc);
                     break;
                 }
             }
             if (selectedCamId == null && mgr.getCameraIdList().length > 0) {
                 selectedCamId = mgr.getCameraIdList()[0];
-                selectOptimalPreviewSize(mgr.getCameraCharacteristics(selectedCamId));
+                extractCameraCharacteristics(mgr.getCameraCharacteristics(selectedCamId));
             }
             if (selectedCamId == null) return;
 
@@ -3007,7 +4158,63 @@ public class MainActivity extends Activity {
                     mCameraDevice = null;
                 }
             }, mUiHandler);
-        } catch (Throwable ignored) {}
+        } catch (Throwable camErr) {
+            Log.w("MainActivity", "openCameraHardware warning: " + camErr.getMessage());
+        }
+    }
+
+    private void extractCameraCharacteristics(CameraCharacteristics cc) {
+        if (cc == null) return;
+        mSensorActiveArraySize = cc.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
+        Float maxDig = cc.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM);
+        mMinHardwareZoomRatio = 1.0f;
+        mMaxHardwareZoomRatio = (maxDig != null && maxDig > 1.0f) ? maxDig : 8.0f;
+        mSupportsZoomRatioRange = false;
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                android.util.Range<Float> zRange = cc.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE);
+                if (zRange != null) {
+                    mSupportsZoomRatioRange = true;
+                    if (zRange.getLower() != null && zRange.getLower() > 0f) {
+                        mMinHardwareZoomRatio = zRange.getLower();
+                    }
+                    if (zRange.getUpper() != null && zRange.getUpper() > 1.0f) {
+                        mMaxHardwareZoomRatio = zRange.getUpper();
+                    }
+                }
+            } catch (Throwable zoomErr) {
+                Log.w("MainActivity", "Zoom ratio range unavailable: " + zoomErr.getMessage());
+            }
+        }
+        selectOptimalPreviewSize(cc);
+    }
+
+    private float computeHardwareZoomRatio(float uiZoomLevel) {
+        float z = clampFloat(uiZoomLevel, 0.6f, 4.0f);
+        if (mMinHardwareZoomRatio <= 0.75f) {
+            // Device logical camera natively supports optical ultra-wide (< 1.0f)
+            float minOpt = Math.max(mMinHardwareZoomRatio, 0.6f);
+            if (z <= 0.6f) return minOpt;
+            if (z < 1.0f) {
+                return minOpt + ((z - 0.6f) / 0.4f) * (1.0f - minOpt);
+            }
+            return clampFloat(z, 1.0f, mMaxHardwareZoomRatio);
+        }
+        // Standard camera sensor where hardware min zoom is 1.0f (e.g. Samsung Galaxy A07):
+        // Map .6 (0.6f) -> 1.00f (full uncropped sensor, widest view)
+        // Map 1.0x (1.0f) -> 1.45f (distinct 1x standard crop)
+        // Map 2x (2.0f) -> 2.60f (distinct 2x telephoto crop)
+        float hwZoom;
+        if (z <= 0.6f) {
+            hwZoom = 1.00f;
+        } else if (z <= 1.0f) {
+            hwZoom = 1.00f + ((z - 0.6f) / 0.4f) * 0.45f;
+        } else if (z <= 2.0f) {
+            hwZoom = 1.45f + (z - 1.0f) * 1.15f;
+        } else {
+            hwZoom = 2.60f + (z - 2.0f) * 1.10f;
+        }
+        return clampFloat(hwZoom, 1.00f, Math.max(2.0f, mMaxHardwareZoomRatio));
     }
 
     private void selectOptimalPreviewSize(CameraCharacteristics cc) {
@@ -3044,7 +4251,9 @@ public class MainActivity extends Activity {
             android.util.Size chosen = (best4x3 != null) ? best4x3 : (bestFallback != null ? bestFallback : sizes[0]);
             mPreviewBufferWidth = chosen.getWidth();
             mPreviewBufferHeight = chosen.getHeight();
-        } catch (Throwable ignored) {}
+        } catch (Throwable sizeErr) {
+            Log.w("MainActivity", "selectOptimalPreviewSize warning: " + sizeErr.getMessage());
+        }
     }
 
     private void startCameraPreviewSession() {
@@ -3054,43 +4263,89 @@ public class MainActivity extends Activity {
             if (st == null) return;
             st.setDefaultBufferSize(mPreviewBufferWidth, mPreviewBufferHeight);
             configureTextureViewTransform(mTextureView.getWidth(), mTextureView.getHeight());
-            Surface surface = new Surface(st);
+            if (mPreviewSurface != null) {
+                try {
+                    mPreviewSurface.release();
+                } catch (Throwable surfErr) {
+                    Log.w("MainActivity", "Preview surface release warning: " + surfErr.getMessage());
+                }
+            }
+            mPreviewSurface = new Surface(st);
 
             mPreviewRequestBuilder = mCameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
-            mPreviewRequestBuilder.addTarget(surface);
+            mPreviewRequestBuilder.addTarget(mPreviewSurface);
             mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
 
-            mCameraDevice.createCaptureSession(Arrays.asList(surface), new CameraCaptureSession.StateCallback() {
+            mCameraDevice.createCaptureSession(Arrays.asList(mPreviewSurface), new CameraCaptureSession.StateCallback() {
                 @Override
                 public void onConfigured(CameraCaptureSession session) {
                     mCaptureSession = session;
                     updateCameraPreviewSession();
                 }
                 @Override
-                public void onConfigureFailed(CameraCaptureSession session) {}
+                public void onConfigureFailed(CameraCaptureSession session) {
+                    Log.w("MainActivity", "Camera capture session configuration failed");
+                }
             }, mUiHandler);
-        } catch (Throwable ignored) {}
+        } catch (Throwable sessionErr) {
+            Log.w("MainActivity", "startCameraPreviewSession warning: " + sessionErr.getMessage());
+        }
     }
 
     private void updateCameraPreviewSession() {
-        if (mCaptureSession == null || mPreviewRequestBuilder == null) return;
+        if (mCaptureSession == null || mCameraDevice == null) return;
         try {
+            if (mPreviewSurface != null && mPreviewSurface.isValid()) {
+                mPreviewRequestBuilder = mCameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+                mPreviewRequestBuilder.addTarget(mPreviewSurface);
+            }
+            if (mPreviewRequestBuilder == null) return;
+
+            mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+            mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
+            mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO);
+
             if (mModel.flashMode == 2) {
                 mPreviewRequestBuilder.set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_TORCH);
             } else {
                 mPreviewRequestBuilder.set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_OFF);
             }
-            if (mSensorActiveArraySize != null && mModel.zoomLevel > 1.0f) {
+
+            float hwZoom = computeHardwareZoomRatio(mModel.zoomLevel);
+
+            if (mSensorActiveArraySize != null) {
+                int arrayLeft = mSensorActiveArraySize.left;
+                int arrayTop = mSensorActiveArraySize.top;
                 int w = mSensorActiveArraySize.width();
                 int h = mSensorActiveArraySize.height();
-                int cropW = (int) (w / mModel.zoomLevel);
-                int cropH = (int) (h / mModel.zoomLevel);
-                int left = (w - cropW) / 2;
-                int top = (h - cropH) / 2;
-                mPreviewRequestBuilder.set(CaptureRequest.SCALER_CROP_REGION, new Rect(left, top, left + cropW, top + cropH));
+
+                if (Build.VERSION.SDK_INT >= 30 && mSupportsZoomRatioRange && hwZoom < 1.0f) {
+                    Rect fullRect = new Rect(arrayLeft, arrayTop, arrayLeft + w, arrayTop + h);
+                    mPreviewRequestBuilder.set(CaptureRequest.SCALER_CROP_REGION, fullRect);
+                    mPreviewRequestBuilder.set(CaptureRequest.CONTROL_ZOOM_RATIO, hwZoom);
+                } else {
+                    if (Build.VERSION.SDK_INT >= 30 && mSupportsZoomRatioRange) {
+                        mPreviewRequestBuilder.set(CaptureRequest.CONTROL_ZOOM_RATIO, 1.0f);
+                    }
+                    int cropW = Math.max(64, Math.min(w, Math.round(w / hwZoom)));
+                    int cropH = Math.max(64, Math.min(h, Math.round(h / hwZoom)));
+                    cropW &= ~1;
+                    cropH &= ~1;
+                    int left = arrayLeft + ((w - cropW) / 2);
+                    int top = arrayTop + ((h - cropH) / 2);
+                    Rect cropRect = (hwZoom <= 1.001f)
+                            ? new Rect(arrayLeft, arrayTop, arrayLeft + w, arrayTop + h)
+                            : new Rect(left, top, left + cropW, top + cropH);
+                    mPreviewRequestBuilder.set(CaptureRequest.SCALER_CROP_REGION, cropRect);
+                }
+            } else if (Build.VERSION.SDK_INT >= 30 && mSupportsZoomRatioRange) {
+                mPreviewRequestBuilder.set(CaptureRequest.CONTROL_ZOOM_RATIO, hwZoom);
             }
+
             mCaptureSession.setRepeatingRequest(mPreviewRequestBuilder.build(), null, mUiHandler);
-        } catch (Throwable ignored) {}
+        } catch (Throwable reqErr) {
+            Log.w("MainActivity", "updateCameraPreviewSession warning: " + reqErr.getMessage());
+        }
     }
 
     private void closeCameraHardware() {
@@ -3103,14 +4358,18 @@ public class MainActivity extends Activity {
                 mCameraDevice.close();
                 mCameraDevice = null;
             }
-        } catch (Throwable ignored) {}
+            if (mPreviewSurface != null) {
+                mPreviewSurface.release();
+                mPreviewSurface = null;
+            }
+        } catch (Throwable closeErr) {
+            Log.w("MainActivity", "closeCameraHardware warning: " + closeErr.getMessage());
+        }
     }
 
     private LocationListener mLiveLocationListener;
     private double mLastGeocodedLat = Double.NaN;
     private double mLastGeocodedLon = Double.NaN;
-    private volatile boolean mReverseGeocodeInFlight = false;
-    private volatile boolean mIpFallbackInFlight = false;
 
     private boolean isLocationFresher(Location candidate, Location currentBest) {
         if (candidate == null) return false;
@@ -3157,7 +4416,9 @@ public class MainActivity extends Activity {
                     if (isLocationFresher(loc, bestLoc)) {
                         bestLoc = loc;
                     }
-                } catch (Throwable ignoredProvider) {}
+                } catch (Throwable providerErr) {
+                    Log.w("MainActivity", "LastKnownLocation provider " + p + " warning: " + providerErr.getMessage());
+                }
             }
 
             if (bestLoc != null) {
@@ -3188,7 +4449,9 @@ public class MainActivity extends Activity {
             }
             try {
                 lm.removeUpdates(mLiveLocationListener);
-            } catch (Throwable ignoredRemove) {}
+            } catch (Throwable remErr) {
+                Log.w("MainActivity", "Location removeUpdates warning: " + remErr.getMessage());
+            }
 
             String[] liveProviders = new String[]{
                     "fused",
@@ -3200,9 +4463,13 @@ public class MainActivity extends Activity {
                     if (lm.isProviderEnabled(lp) || "fused".equals(lp)) {
                         lm.requestLocationUpdates(lp, 4000L, 3f, mLiveLocationListener);
                     }
-                } catch (Throwable ignoredReg) {}
+                } catch (Throwable regErr) {
+                    Log.w("MainActivity", "Location provider " + lp + " registration warning: " + regErr.getMessage());
+                }
             }
-        } catch (Throwable ignored) {}
+        } catch (Throwable locErr) {
+            Log.w("MainActivity", "initLiveGpsListener warning: " + locErr.getMessage());
+        }
     }
 
     private void applyRealtimeLocationFix(final Location loc) {
@@ -3215,7 +4482,10 @@ public class MainActivity extends Activity {
                 || Math.abs(mModel.currentLon - lon) > 0.00005;
         mModel.currentLat = lat;
         mModel.currentLon = lon;
-        mModel.latLongLine = String.format(Locale.US, "%.5f°N  %.5f°E", lat, lon);
+        mModel.latLongLine = com.nextai.camera.location.LocationGeocodeHelper.formatCoordinates(lat, lon);
+        if (loc.hasAccuracy() && loc.getAccuracy() > 0) {
+            mModel.gpsAccuracyMeters = Math.max(3, Math.round(loc.getAccuracy()));
+        }
         if (loc.hasAltitude() && loc.getAltitude() != 0) {
             mModel.altitudeLine = String.format(Locale.US, "%.1fm ASL", loc.getAltitude());
         }
@@ -3227,146 +4497,108 @@ public class MainActivity extends Activity {
         boolean needGeocode = Double.isNaN(mLastGeocodedLat)
                 || Math.abs(mLastGeocodedLat - lat) > 0.00025
                 || Math.abs(mLastGeocodedLon - lon) > 0.00025;
-        if (needGeocode && !mReverseGeocodeInFlight) {
+        if (needGeocode) {
             reverseGeocodeAsync(lat, lon);
         }
     }
 
     private void reverseGeocodeAsync(final double lat, final double lon) {
-        mReverseGeocodeInFlight = true;
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                String resolvedAddress = null;
-                try {
-                    android.location.Geocoder geocoder = new android.location.Geocoder(MainActivity.this, Locale.getDefault());
-                    java.util.List<android.location.Address> addrs = geocoder.getFromLocation(lat, lon, 1);
-                    if (addrs != null && !addrs.isEmpty()) {
-                        String line = addrs.get(0).getAddressLine(0);
-                        if (line != null && !line.trim().isEmpty()) {
-                            resolvedAddress = line.trim();
-                        }
-                    }
-                } catch (Throwable ignoredGeo) {}
-
-                // HTTPS OpenStreetMap Nominatim fallback if Android Geocoder returns empty or fails
-                if (resolvedAddress == null || resolvedAddress.isEmpty()) {
-                    HttpURLConnection conn = null;
-                    try {
-                        String urlStr = String.format(Locale.US,
-                                "https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=%.6f&lon=%.6f&zoom=18&addressdetails=1",
-                                lat, lon);
-                        conn = (HttpURLConnection) new URL(urlStr).openConnection();
-                        conn.setRequestMethod("GET");
-                        conn.setConnectTimeout(4500);
-                        conn.setReadTimeout(4500);
-                        conn.setRequestProperty("User-Agent", "NextAICamera/2.0 (Android)");
-                        conn.setRequestProperty("Accept-Language", Locale.getDefault().getLanguage());
-                        if (conn.getResponseCode() == 200) {
-                            BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
-                            StringBuilder sb = new StringBuilder();
-                            String line;
-                            while ((line = br.readLine()) != null) sb.append(line);
-                            br.close();
-                            JSONObject json = new JSONObject(sb.toString());
-                            String displayName = json.optString("display_name", "");
-                            if (!displayName.isEmpty()) {
-                                resolvedAddress = displayName;
-                            }
-                        }
-                    } catch (Throwable ignoredNom) {
-                    } finally {
-                        if (conn != null) conn.disconnect();
-                    }
-                }
-
-                final String finalAddress = resolvedAddress;
-                mUiHandler.post(new Runnable() {
+        mLocationHelper.reverseGeocodeAsync(this, lat, lon,
+                new com.nextai.camera.location.LocationGeocodeHelper.GeocodeCallback() {
                     @Override
-                    public void run() {
-                        mReverseGeocodeInFlight = false;
-                        if (finalAddress != null && !finalAddress.isEmpty()) {
-                            mLastGeocodedLat = lat;
-                            mLastGeocodedLon = lon;
-                            if (!finalAddress.equals(mModel.addressLine)) {
-                                mModel.addressLine = finalAddress;
-                                mModel.saveState(MainActivity.this);
-                                rebuildWatermarkOverlay();
-                            }
+                    public void onAddressResolved(double resolvedLat, double resolvedLon, String finalAddress) {
+                        if (isFinishing() || isDestroyed()) return;
+                        mLastGeocodedLat = resolvedLat;
+                        mLastGeocodedLon = resolvedLon;
+                        if (!finalAddress.equals(mModel.addressLine)) {
+                            mModel.addressLine = finalAddress;
+                            mModel.saveState(MainActivity.this);
+                            rebuildWatermarkOverlay();
                         }
                     }
                 });
-            }
-        }).start();
     }
 
     private void fetchNetworkIpLocationFallbackAsync() {
-        if (mIpFallbackInFlight) return;
-        mIpFallbackInFlight = true;
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                HttpURLConnection conn = null;
-                try {
-                    conn = (HttpURLConnection) new URL("https://ipwho.is/").openConnection();
-                    conn.setRequestMethod("GET");
-                    conn.setConnectTimeout(4500);
-                    conn.setReadTimeout(4500);
-                    conn.setRequestProperty("User-Agent", "NextAICamera/2.0 (Android)");
-                    if (conn.getResponseCode() == 200) {
-                        BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
-                        StringBuilder sb = new StringBuilder();
-                        String line;
-                        while ((line = br.readLine()) != null) sb.append(line);
-                        br.close();
-                        JSONObject json = new JSONObject(sb.toString());
-                        if (json.optBoolean("success", true)) {
-                            final double lat = json.optDouble("latitude", 0.0);
-                            final double lon = json.optDouble("longitude", 0.0);
-                            String city = json.optString("city", "");
-                            String region = json.optString("region", "");
-                            String country = json.optString("country", "");
-                            StringBuilder addrSb = new StringBuilder();
-                            if (!city.isEmpty()) addrSb.append(city);
-                            if (!region.isEmpty() && !region.equals(city)) {
-                                if (addrSb.length() > 0) addrSb.append(", ");
-                                addrSb.append(region);
-                            }
-                            if (!country.isEmpty()) {
-                                if (addrSb.length() > 0) addrSb.append(", ");
-                                addrSb.append(country);
-                            }
-                            final String ipAddr = addrSb.toString();
-                            if (lat != 0.0 || lon != 0.0) {
-                                mUiHandler.post(new Runnable() {
-                                    @Override
-                                    public void run() {
-                                        mModel.currentLat = lat;
-                                        mModel.currentLon = lon;
-                                        mModel.latLongLine = String.format(Locale.US, "%.5f°N  %.5f°E", lat, lon);
-                                        if (!ipAddr.isEmpty()) {
-                                            mModel.addressLine = ipAddr;
-                                        }
-                                        mModel.saveState(MainActivity.this);
-                                        rebuildWatermarkOverlay();
-                                        reverseGeocodeAsync(lat, lon);
-                                    }
-                                });
-                            }
+        mLocationHelper.fetchIpLocationFallbackAsync(
+                new com.nextai.camera.location.LocationGeocodeHelper.IpLocationCallback() {
+                    @Override
+                    public void onLocationResolved(double lat, double lon, String ipAddr) {
+                        if (isFinishing() || isDestroyed()) return;
+                        mModel.currentLat = lat;
+                        mModel.currentLon = lon;
+                        mModel.latLongLine = com.nextai.camera.location.LocationGeocodeHelper.formatCoordinates(lat, lon);
+                        if (ipAddr != null && !ipAddr.isEmpty()) {
+                            mModel.addressLine = ipAddr;
                         }
+                        mModel.saveState(MainActivity.this);
+                        rebuildWatermarkOverlay();
+                        reverseGeocodeAsync(lat, lon);
                     }
-                } catch (Throwable ignoredIp) {
-                } finally {
-                    if (conn != null) conn.disconnect();
-                    mIpFallbackInFlight = false;
+                });
+    }
+
+    private void initOrientationSensorListener() {
+        try {
+            mOrientationListener = new android.view.OrientationEventListener(this, android.hardware.SensorManager.SENSOR_DELAY_UI) {
+                @Override
+                public void onOrientationChanged(int orientation) {
+                    mRawSensorOrientationDeg = orientation;
+                    if (orientation == android.view.OrientationEventListener.ORIENTATION_UNKNOWN) {
+                        checkSystemUserRotationFallback();
+                        return;
+                    }
+                    if (orientation >= 225 && orientation <= 315) {
+                        updateDeviceOrientation(270);
+                    } else if (orientation >= 45 && orientation <= 135) {
+                        updateDeviceOrientation(90);
+                    } else if (orientation <= 35 || orientation >= 325) {
+                        updateDeviceOrientation(0);
+                    }
                 }
+            };
+            if (mOrientationListener.canDetectOrientation()) {
+                mOrientationListener.enable();
             }
-        }).start();
+        } catch (Throwable orientErr) {
+            Log.w("MainActivity", "Orientation listener init warning: " + orientErr.getMessage());
+        }
+        checkSystemUserRotationFallback();
+    }
+
+    private void checkSystemUserRotationFallback() {
+        try {
+            int sysRot = android.provider.Settings.System.getInt(
+                    getContentResolver(), android.provider.Settings.System.USER_ROTATION, 0);
+            if (sysRot == 1) {
+                updateDeviceOrientation(270);
+            } else if (sysRot == 3) {
+                updateDeviceOrientation(90);
+            } else if (mRawSensorOrientationDeg == -1) {
+                updateDeviceOrientation(0);
+            }
+        } catch (Throwable rotErr) {
+            Log.w("MainActivity", "System rotation fallback warning: " + rotErr.getMessage());
+        }
+    }
+
+    private void updateDeviceOrientation(int newDeg) {
+        if (mDeviceOrientationDeg == newDeg) return;
+        mDeviceOrientationDeg = newDeg;
+        float iconRot = (newDeg == 270) ? 90f : ((newDeg == 90) ? -90f : 0f);
+        if (mFlashIv != null) mFlashIv.animate().rotation(iconRot).setDuration(180).start();
+        if (mPreviewThumbIv != null) mPreviewThumbIv.animate().rotation(iconRot).setDuration(180).start();
+        applySafeStampScaleAndPivot();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        FirebaseAnalyticsManager.logScreen("camera_screen_resume");
+        if (mOrientationListener != null && mOrientationListener.canDetectOrientation()) {
+            mOrientationListener.enable();
+        }
+        checkSystemUserRotationFallback();
         mUiHandler.post(mClockTicker);
         initLiveGpsListener();
         if (mTextureView != null && mTextureView.isAvailable()) {
@@ -3376,14 +4608,123 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        if (mIsRecordingVideo) {
+            stopVideoRecording();
+        }
+        if (mOrientationListener != null) {
+            mOrientationListener.disable();
+        }
         mUiHandler.removeCallbacks(mClockTicker);
         try {
             if (mLiveLocationListener != null) {
                 LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
                 if (lm != null) lm.removeUpdates(mLiveLocationListener);
             }
-        } catch (Throwable ignored) {}
+        } catch (Throwable t) {
+            Log.w("MainActivity", "onPause location cleanup warning: " + t.getMessage(), t);
+        }
         closeCameraHardware();
         super.onPause();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        handleHardwareBackPress();
+    }
+
+    private void registerHardwareBackHandler() {
+        if (Build.VERSION.SDK_INT < 33 || mBackInvokedCallback != null) {
+            return;
+        }
+        android.window.OnBackInvokedCallback callback = new android.window.OnBackInvokedCallback() {
+            @Override
+            public void onBackInvoked() {
+                handleHardwareBackPress();
+            }
+        };
+        mBackInvokedCallback = callback;
+        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
+    }
+
+    private void unregisterHardwareBackHandler() {
+        if (Build.VERSION.SDK_INT >= 33 && mBackInvokedCallback != null) {
+            try {
+                getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(
+                        (android.window.OnBackInvokedCallback) mBackInvokedCallback);
+            } catch (Throwable t) {
+                Log.w("MainActivity", "Unregister back callback warning: " + t.getMessage(), t);
+            }
+            mBackInvokedCallback = null;
+        }
+    }
+
+    private void handleHardwareBackPress() {
+        BackNavigationController.Decision decision = mBackNavController.resolveBackAction(
+                mCountdownActive, mIsRecordingVideo, mModel.cameraMode);
+        if (decision.action == BackNavigationController.BackAction.CANCEL_COUNTDOWN) {
+            mCountdownActive = false;
+            if (mTimerCountdownTv != null) mTimerCountdownTv.setVisibility(View.GONE);
+            return;
+        }
+        if (decision.action == BackNavigationController.BackAction.STOP_VIDEO_RECORDING) {
+            stopVideoRecording();
+            return;
+        }
+        if (decision.action == BackNavigationController.BackAction.RESTORE_PREVIOUS_MODE) {
+            applyCameraModeFromBack(decision.targetCameraMode);
+            return;
+        }
+        ExitConfirmDialog.show(this, mModel, new Runnable() {
+            @Override
+            public void run() {
+                finish();
+            }
+        });
+    }
+
+    private void applyCameraModeFromBack(int targetMode) {
+        mModel.cameraMode = targetMode;
+        if (targetMode == 2 && mModel.templates.size() > 1) {
+            mModel.selectTemplate(mModel.templates.get(1));
+        } else if (targetMode == 1 && "21".equals(mModel.activeTemplate.id) && !mModel.templates.isEmpty()) {
+            mModel.selectTemplate(mModel.templates.get(0));
+        }
+        rebuildWatermarkOverlay();
+        updateModeTabsUI();
+    }
+
+    @Override
+    protected void onDestroy() {
+        unregisterHardwareBackHandler();
+        mBackNavController.clear();
+        mIsRecordingVideo = false;
+        if (mVideoAdSuppressed) {
+            mVideoAdSuppressed = false;
+            AdsManager.popAdSuppression();
+        }
+        mUiHandler.removeCallbacksAndMessages(null);
+        mVideoRecorderEngine.release();
+        if (mOrientationListener != null) {
+            mOrientationListener.disable();
+            mOrientationListener = null;
+        }
+        try {
+            if (mLiveLocationListener != null) {
+                LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+                if (lm != null) lm.removeUpdates(mLiveLocationListener);
+                mLiveLocationListener = null;
+            }
+        } catch (Throwable t) {
+            Log.w("MainActivity", "onDestroy location cleanup warning: " + t.getMessage(), t);
+        }
+        closeCameraHardware();
+        mLocationHelper.shutdown();
+        mIoExecutor.shutdownNow();
+        if (isFinishing()) {
+            PlayBillingManager.shutdown();
+        }
+        super.onDestroy();
     }
 }

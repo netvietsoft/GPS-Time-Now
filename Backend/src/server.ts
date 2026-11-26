@@ -740,6 +740,367 @@ function buildDefaultState() {
         requireLiveCameraCapture: true
       }
     ],
+    attendanceRules: [
+      {
+        ruleId: 'rule_vn_001',
+        teamId: 'team_vn_001',
+        shiftName: 'Ca Hành Chính Kỹ Sư Công Trường',
+        shiftStart: '08:00',
+        shiftEnd: '17:30',
+        lateGraceMinutes: 15,
+        earlyLeaveMinutes: 10,
+        overtimeAfterMinutes: 30,
+        workDays: [1, 2, 3, 4, 5, 6],
+        requireLivePhoto: true,
+        requireGeofence: true,
+        allowFieldOutsidePunch: false,
+        updatedAtMs: now
+      },
+      {
+        ruleId: 'rule_vn_002',
+        teamId: 'team_vn_002',
+        shiftName: 'Ca Tuần Tra An Ninh 24/7',
+        shiftStart: '07:00',
+        shiftEnd: '19:00',
+        lateGraceMinutes: 10,
+        earlyLeaveMinutes: 5,
+        overtimeAfterMinutes: 15,
+        workDays: [1, 2, 3, 4, 5, 6, 7],
+        requireLivePhoto: true,
+        requireGeofence: true,
+        allowFieldOutsidePunch: false,
+        updatedAtMs: now
+      }
+    ],
+    attendanceRecords: [
+      {
+        recordId: 'att_rec_001',
+        teamId: 'team_vn_001',
+        projectId: 'proj_01',
+        geofenceId: 'geo_bason_01',
+        geofenceName: 'Ga Ngầm Ba Son - Cổng Số 2',
+        userId: 'usr_nx_8801',
+        employeeName: 'NextAI Enterprise Architect',
+        punchType: 'CLOCK_IN',
+        punchStatus: 'CLOCK_IN_VERIFIED',
+        shiftVerdict: 'ON_TIME',
+        date: '2026-11-06',
+        month: '2026-11',
+        punchTimeMs: now - 3600000 * 4,
+        punchTimeFormatted: '07:52:18',
+        lat: 10.78152,
+        lng: 106.70724,
+        distanceMeters: 4.2,
+        insideGeofence: true,
+        photoCode: 'NX9X-84K2-V71Q',
+        photoUrl: 'https://nextai-oversea.s3.us-west-1.amazonaws.com/photos/NX9X-84K2-V71Q.jpg',
+        note: 'Vào ca kiểm tra cốt thép sàn B2'
+      },
+      {
+        recordId: 'att_rec_002',
+        teamId: 'team_vn_001',
+        projectId: 'proj_01',
+        geofenceId: 'geo_bason_01',
+        geofenceName: 'Ga Ngầm Ba Son - Cổng Số 2',
+        userId: 'usr_member_01',
+        employeeName: 'Field Member 01',
+        punchType: 'CLOCK_IN',
+        punchStatus: 'CLOCK_IN_VERIFIED',
+        shiftVerdict: 'LATE',
+        date: '2026-11-06',
+        month: '2026-11',
+        punchTimeMs: now - 3600000 * 3.5,
+        punchTimeFormatted: '08:21:05',
+        lat: 10.78158,
+        lng: 106.70731,
+        distanceMeters: 11.8,
+        insideGeofence: true,
+        photoCode: 'NX9X-92M4-P18Z',
+        photoUrl: 'https://nextai-oversea.s3.us-west-1.amazonaws.com/photos/NX9X-92M4-P18Z.jpg',
+        note: 'Kẹt xe cầu Thủ Thiêm 2'
+      },
+      {
+        recordId: 'att_rec_003',
+        teamId: 'team_vn_001',
+        projectId: 'proj_02',
+        geofenceId: 'geo_longbinh_02',
+        geofenceName: 'Depot Long Bình - Trạm Kiểm Soát',
+        userId: 'usr_admin_vn1',
+        employeeName: 'VN1 Team Admin',
+        punchType: 'CLOCK_IN',
+        punchStatus: 'CLOCK_IN_VERIFIED',
+        shiftVerdict: 'ON_TIME',
+        date: '2026-11-06',
+        month: '2026-11',
+        punchTimeMs: now - 3600000 * 4.1,
+        punchTimeFormatted: '07:45:00',
+        lat: 10.87541,
+        lng: 106.82915,
+        distanceMeters: 6.5,
+        insideGeofence: true,
+        photoCode: 'NX9X-31L9-K55B',
+        photoUrl: 'https://nextai-oversea.s3.us-west-1.amazonaws.com/photos/NX9X-31L9-K55B.jpg',
+        note: 'Trực ban chỉ huy công trường Depot'
+      }
+    ],
+    personalAttendance: [
+      {
+        recordId: 'patt_001',
+        userId: 'usr_nx_8801',
+        punchType: 'CLOCK_IN',
+        workType: 'CONSTRUCTION_SHIFT',
+        date: '2026-11-06',
+        timestampMs: now - 3600000 * 4,
+        lat: 10.78152,
+        lng: 106.70724,
+        address: '2 Tôn Đức Thắng, Quận 1, TP.HCM',
+        photoCode: 'NX9X-84K2-V71Q',
+        workedHours: 8.5,
+        overtimeHours: 1.5,
+        note: 'Chấm công cá nhân ca sáng'
+      }
+    ],
+    checklists: [
+      {
+        checklistId: 'chk_bason_01',
+        teamId: 'team_vn_001',
+        projectId: 'proj_01',
+        title: 'Quy Trình Nghiệm Thu Cốt Thép & An Toàn Lao Động Sàn B2',
+        category: 'STRUCTURAL_QC',
+        status: 'ACTIVE',
+        items: [
+          { itemId: 'item_1', label: 'Đội mũ bảo hộ, giày mũi thép và dây an toàn 2 móc', requiredPhoto: true, status: 'PASS' },
+          { itemId: 'item_2', label: 'Kiểm tra khoảng cách cốt thép đai dầm chính (a=150mm)', requiredPhoto: true, status: 'PASS' },
+          { itemId: 'item_3', label: 'Đo độ sụt bê tông thương phẩm tại trạm bơm (12±2cm)', requiredPhoto: true, status: 'PENDING' }
+        ],
+        createdAtMs: now - 86400000,
+        updatedAtMs: now
+      },
+      {
+        checklistId: 'chk_longbinh_02',
+        teamId: 'team_vn_001',
+        projectId: 'proj_02',
+        title: 'Checklist Tuần Tra Phòng Cháy Chữa Cháy & Điện Công Trường',
+        category: 'HSE_SAFETY',
+        status: 'ACTIVE',
+        items: [
+          { itemId: 'item_1', label: 'Kiểm tra áp suất bình chữa cháy CO2 và bột ABC', requiredPhoto: true, status: 'PASS' },
+          { itemId: 'item_2', label: 'Kiểm tra tủ điện tạm có ELCB chống giật hoạt động tốt', requiredPhoto: true, status: 'PASS' }
+        ],
+        createdAtMs: now - 172800000,
+        updatedAtMs: now
+      }
+    ],
+    checklistSubmissions: [
+      {
+        submissionId: 'chk_sub_001',
+        checklistId: 'chk_bason_01',
+        teamId: 'team_vn_001',
+        projectId: 'proj_01',
+        userId: 'usr_nx_8801',
+        inspectorName: 'NextAI Enterprise Architect',
+        itemId: 'item_1',
+        verdict: 'PASS',
+        photoCode: 'NX9X-84K2-V71Q',
+        note: '100% công nhân tuân thủ PPE tại khu vực giàn giáo B2',
+        submittedAtMs: now - 7200000
+      }
+    ],
+    teamMembers: [
+      {
+        memberId: 'mem_001',
+        userId: 'usr_nx_8801',
+        teamId: 'team_vn_001',
+        nickname: 'NextAI Enterprise Architect',
+        email: 'architect@nextai.global',
+        role: 'super_admin',
+        department: 'Ban Chỉ Huy Trưởng',
+        jobTitle: 'Chief Solutions Architect',
+        status: 'ACTIVE',
+        joinedAtMs: now - 86400000 * 90
+      },
+      {
+        memberId: 'mem_002',
+        userId: 'usr_admin_vn1',
+        teamId: 'team_vn_001',
+        nickname: 'VN1 Team Admin',
+        email: 'lead.vn1@nextai.global',
+        role: 'team_admin',
+        department: 'Phòng Kỹ Thuật Thi Công',
+        jobTitle: 'Site Manager',
+        status: 'ACTIVE',
+        joinedAtMs: now - 86400000 * 60
+      },
+      {
+        memberId: 'mem_003',
+        userId: 'usr_member_01',
+        teamId: 'team_vn_001',
+        nickname: 'Field Member 01',
+        email: 'member01@nextai.global',
+        role: 'member',
+        department: 'Đội Giám Sát Hiện Trường',
+        jobTitle: 'QA/QC Field Engineer',
+        status: 'ACTIVE',
+        joinedAtMs: now - 86400000 * 30
+      },
+      {
+        memberId: 'mem_004',
+        userId: 'usr_admin_vn2',
+        teamId: 'team_vn_002',
+        nickname: 'VN2 Team Admin',
+        email: 'lead.vn2@nextai.global',
+        role: 'team_admin',
+        department: 'Ban Quản Lý Vận Hành',
+        jobTitle: 'Chief Security Officer',
+        status: 'ACTIVE',
+        joinedAtMs: now - 86400000 * 45
+      }
+    ],
+    teamPhotos: [
+      {
+        photoId: 'tphoto_001',
+        photoCode: 'NX9X-84K2-V71Q',
+        teamId: 'team_vn_001',
+        projectId: 'proj_01',
+        projectName: 'Ga Ngầm Ba Son - Tầng B2',
+        userId: 'usr_nx_8801',
+        authorName: 'NextAI Enterprise Architect',
+        watermarkBaseId: '57',
+        watermarkName: 'NextAI Construction & Steel Rebar Audit',
+        ossUrl: 'https://nextai-oversea.s3.us-west-1.amazonaws.com/photos/NX9X-84K2-V71Q.jpg',
+        lat: 10.78152,
+        lng: 106.70724,
+        address: '2 Tôn Đức Thắng, Quận 1, TP.HCM',
+        captureTimeMs: 1761105312000,
+        verifyStatus: 'AUTHENTIC',
+        tags: ['Cốt thép', 'Sàn B2', 'Nghiệm thu'],
+        note: 'Đếm thép tự động bằng NCNN: 148 thanh đạt chuẩn'
+      },
+      {
+        photoId: 'tphoto_002',
+        photoCode: 'NX9X-92M4-P18Z',
+        teamId: 'team_vn_001',
+        projectId: 'proj_01',
+        projectName: 'Ga Ngầm Ba Son - Tầng B2',
+        userId: 'usr_member_01',
+        authorName: 'Field Member 01',
+        watermarkBaseId: '20',
+        watermarkName: 'NextAI Enterprise Attendance & Geofence Clock-In',
+        ossUrl: 'https://nextai-oversea.s3.us-west-1.amazonaws.com/photos/NX9X-92M4-P18Z.jpg',
+        lat: 10.78158,
+        lng: 106.70731,
+        address: '2 Tôn Đức Thắng, Quận 1, TP.HCM',
+        captureTimeMs: 1761106950000,
+        verifyStatus: 'AUTHENTIC',
+        tags: ['Chấm công', 'Ca sáng'],
+        note: 'Check-in tại Cổng Số 2 Ga Ba Son'
+      },
+      {
+        photoId: 'tphoto_003',
+        photoCode: 'NX9X-31L9-K55B',
+        teamId: 'team_vn_001',
+        projectId: 'proj_02',
+        projectName: 'Depot Long Bình - Khu Bảo Dưỡng',
+        userId: 'usr_admin_vn1',
+        authorName: 'VN1 Team Admin',
+        watermarkBaseId: '90',
+        watermarkName: 'NextAI Security Patrol & QR Checkpoint',
+        ossUrl: 'https://nextai-oversea.s3.us-west-1.amazonaws.com/photos/NX9X-31L9-K55B.jpg',
+        lat: 10.87541,
+        lng: 106.82915,
+        address: 'Depot Long Bình, TP. Thủ Đức',
+        captureTimeMs: 1761108605000,
+        verifyStatus: 'AUTHENTIC',
+        tags: ['Tuần tra', 'PCCC', 'Depot'],
+        note: 'Kiểm tra an toàn trạm biến áp Depot Long Bình'
+      }
+    ],
+    projectFiles: [
+      {
+        fileId: 'file_001',
+        teamId: 'team_vn_001',
+        projectId: 'proj_01',
+        fileName: 'Ban_Ve_Ket_Cau_San_B2_Rev04.pdf',
+        fileType: 'PDF_BLUEPRINT',
+        sizeBytes: 14820400,
+        downloadUrl: 'https://nextai-oversea.s3.us-west-1.amazonaws.com/files/Ban_Ve_Ket_Cau_San_B2_Rev04.pdf',
+        uploadedBy: 'usr_nx_8801',
+        createdAtMs: now - 86400000 * 5
+      },
+      {
+        fileId: 'file_002',
+        teamId: 'team_vn_001',
+        projectId: 'proj_01',
+        fileName: 'Bao_Cao_Cham_Cong_Thang_11_2026.xlsx',
+        fileType: 'EXCEL_TIMESHEET',
+        sizeBytes: 2450120,
+        downloadUrl: 'https://nextai-oversea.s3.us-west-1.amazonaws.com/files/Bao_Cao_Cham_Cong_Thang_11_2026.xlsx',
+        uploadedBy: 'usr_admin_vn1',
+        createdAtMs: now - 3600000 * 12
+      }
+    ],
+    integrations: [
+      {
+        integrationId: 'int_onedrive',
+        teamId: 'team_vn_001',
+        provider: 'MICROSOFT_ONEDRIVE_SHAREPOINT',
+        name: 'Microsoft OneDrive & SharePoint Auto-Backup',
+        status: 'CONNECTED',
+        targetFolder: '/NextAI_Enterprise_Sync/Metro_Line_1',
+        lastSyncAtMs: now - 600000
+      },
+      {
+        integrationId: 'int_gdrive',
+        teamId: 'team_vn_001',
+        provider: 'GOOGLE_DRIVE_WORKSPACE',
+        name: 'Google Workspace Shared Drive Sync',
+        status: 'CONNECTED',
+        targetFolder: '/NextAI_Field_Evidence_2026',
+        lastSyncAtMs: now - 1200000
+      },
+      {
+        integrationId: 'int_webhook',
+        teamId: 'team_vn_001',
+        provider: 'ENTERPRISE_ERP_WEBHOOK',
+        name: 'SAP / FastWork HRM Attendance Webhook',
+        status: 'CONNECTED',
+        targetFolder: 'https://erp.nextai.global/webhooks/attendance',
+        lastSyncAtMs: now - 300000
+      }
+    ],
+    notifications: [
+      {
+        notificationId: 'notif_001',
+        teamId: 'team_vn_001',
+        userId: 'usr_nx_8801',
+        title: 'Báo cáo chấm công ca sáng đã hoàn tất',
+        message: '42/42 kỹ sư công trường Ga Ngầm Ba Son đã check-in hợp lệ trong bán kính Geofence 150m.',
+        type: 'ATTENDANCE_ALERT',
+        read: false,
+        createdAtMs: now - 1800000
+      },
+      {
+        notificationId: 'notif_002',
+        teamId: 'team_vn_001',
+        userId: 'usr_nx_8801',
+        title: 'Xác thực chữ ký ảnh Aegis thành công',
+        message: 'Lô 120 ảnh nghiệm thu cốt thép sàn B2 đã được đóng dấu HMAC-SHA256 và đồng bộ lên S3.',
+        type: 'VERIFY_AUTH',
+        read: false,
+        createdAtMs: now - 900000
+      }
+    ],
+    feedbacks: [
+      {
+        feedbackId: 'fb_001',
+        userId: 'usr_member_01',
+        teamId: 'team_vn_001',
+        category: 'ATTENDANCE_APPEAL',
+        content: 'Đề nghị duyệt bù giờ vào ca ngày 05/11 do kiểm tra an ninh cổng số 2.',
+        status: 'RESOLVED',
+        createdAtMs: now - 86400000
+      }
+    ],
     photoCodes: new Map<string, any>(defaultPhotoEntries),
     earnWallet: {
       walletBalanceFen: 18500,
@@ -914,6 +1275,17 @@ export function saveDurableState(): void {
       teams: dbState.teams,
       projects: dbState.projects,
       geofences: dbState.geofences,
+      attendanceRules: dbState.attendanceRules,
+      attendanceRecords: dbState.attendanceRecords,
+      personalAttendance: dbState.personalAttendance,
+      checklists: dbState.checklists,
+      checklistSubmissions: dbState.checklistSubmissions,
+      teamMembers: dbState.teamMembers,
+      teamPhotos: dbState.teamPhotos,
+      projectFiles: dbState.projectFiles,
+      integrations: dbState.integrations,
+      notifications: dbState.notifications,
+      feedbacks: dbState.feedbacks,
       photoCodes: Array.from(dbState.photoCodes.entries()),
       earnWallet: dbState.earnWallet,
       favoriteAddresses: dbState.favoriteAddresses,
@@ -1030,6 +1402,17 @@ export function loadDurableState(): boolean {
       if (Array.isArray(raw.teams)) dbState.teams = raw.teams;
       if (Array.isArray(raw.projects)) dbState.projects = raw.projects;
       if (Array.isArray(raw.geofences)) dbState.geofences = raw.geofences;
+      if (Array.isArray(raw.attendanceRules)) dbState.attendanceRules = raw.attendanceRules;
+      if (Array.isArray(raw.attendanceRecords)) dbState.attendanceRecords = raw.attendanceRecords;
+      if (Array.isArray(raw.personalAttendance)) dbState.personalAttendance = raw.personalAttendance;
+      if (Array.isArray(raw.checklists)) dbState.checklists = raw.checklists;
+      if (Array.isArray(raw.checklistSubmissions)) dbState.checklistSubmissions = raw.checklistSubmissions;
+      if (Array.isArray(raw.teamMembers)) dbState.teamMembers = raw.teamMembers;
+      if (Array.isArray(raw.teamPhotos)) dbState.teamPhotos = raw.teamPhotos;
+      if (Array.isArray(raw.projectFiles)) dbState.projectFiles = raw.projectFiles;
+      if (Array.isArray(raw.integrations)) dbState.integrations = raw.integrations;
+      if (Array.isArray(raw.notifications)) dbState.notifications = raw.notifications;
+      if (Array.isArray(raw.feedbacks)) dbState.feedbacks = raw.feedbacks;
       if (Array.isArray(raw.photoCodes)) {
         dbState.photoCodes = new Map<string, any>(raw.photoCodes);
         for (const [k, v] of buildDefaultState().photoCodes.entries()) {
@@ -1089,6 +1472,17 @@ export function resetDurableStateForTest(customDbPath?: string): void {
   dbState.teams = fresh.teams;
   dbState.projects = fresh.projects;
   dbState.geofences = fresh.geofences;
+  dbState.attendanceRules = fresh.attendanceRules;
+  dbState.attendanceRecords = fresh.attendanceRecords;
+  dbState.personalAttendance = fresh.personalAttendance;
+  dbState.checklists = fresh.checklists;
+  dbState.checklistSubmissions = fresh.checklistSubmissions;
+  dbState.teamMembers = fresh.teamMembers;
+  dbState.teamPhotos = fresh.teamPhotos;
+  dbState.projectFiles = fresh.projectFiles;
+  dbState.integrations = fresh.integrations;
+  dbState.notifications = fresh.notifications;
+  dbState.feedbacks = fresh.feedbacks;
   dbState.photoCodes = fresh.photoCodes;
   dbState.earnWallet = fresh.earnWallet;
   dbState.favoriteAddresses = fresh.favoriteAddresses;
@@ -2098,6 +2492,35 @@ export function handleApiRoute(
     return ok({ created: true, geofence: newGeo });
   }
 
+  if (lower === 'app/group/timeclock/geofence/update') {
+    const geoId = String(body?.geofenceId || 'geo_bason_01');
+    const existing = dbState.geofences.find(g => g.geofenceId === geoId);
+    if (existing) {
+      if (body?.name !== undefined) existing.name = String(body.name);
+      if (body?.centerLat !== undefined) existing.centerLat = Number(body.centerLat);
+      if (body?.centerLng !== undefined) existing.centerLng = Number(body.centerLng);
+      if (body?.radiusMeters !== undefined) existing.radiusMeters = Number(body.radiusMeters);
+      if (body?.requireLiveCameraCapture !== undefined) {
+        existing.requireLiveCameraCapture = Boolean(body.requireLiveCameraCapture);
+      }
+      appendAuditLog('GEOFENCE_UPDATED', currentUser, existing);
+      saveDurableState();
+    }
+    return ok({ updated: Boolean(existing), geofence: existing || null });
+  }
+
+  if (lower === 'app/group/timeclock/geofence/delete') {
+    const geoId = String(body?.geofenceId || '');
+    const before = dbState.geofences.length;
+    dbState.geofences = dbState.geofences.filter(g => g.geofenceId !== geoId);
+    const deleted = dbState.geofences.length < before;
+    if (deleted) {
+      appendAuditLog('GEOFENCE_DELETED', currentUser, { geofenceId: geoId });
+      saveDurableState();
+    }
+    return ok({ deleted, geofenceId: geoId, remainingCount: dbState.geofences.length });
+  }
+
   if (lower === 'app/group/timeclock/geofence/check' || lower === 'app/attendance/punch') {
     const empLat = Number(body?.lat ?? 10.78152);
     const empLng = Number(body?.lng ?? 106.70724);
@@ -2106,7 +2529,7 @@ export function handleApiRoute(
       {
         geofenceId: body?.geofenceId || 'geo_bason_01',
         teamId: body?.teamId || currentUser.tenantId,
-        projectId: 'proj_01',
+        projectId: body?.projectId || 'proj_01',
         name: 'Ga Ngầm Ba Son - Cổng Số 2',
         centerLat: Number(body?.centerLat ?? 10.78152),
         centerLng: Number(body?.centerLng ?? 106.70724),
@@ -2116,6 +2539,39 @@ export function handleApiRoute(
 
     const distanceMeters = calculateHaversineMeters(empLat, empLng, targetGeo.centerLat, targetGeo.centerLng);
     const insideGeofence = distanceMeters <= targetGeo.radiusMeters;
+    const punchType = String(body?.punchType || 'CLOCK_IN').toUpperCase();
+    const punchStatus = insideGeofence ? 'CLOCK_IN_VERIFIED' : 'OUTSIDE_GEOFENCE_REJECTED';
+    const shiftVerdict = insideGeofence ? (body?.shiftVerdict || 'ON_TIME') : 'OUTSIDE_GEOFENCE';
+    const isoNow = new Date(now).toISOString();
+
+    let createdRecord: any = null;
+    if (lower === 'app/attendance/punch') {
+      createdRecord = {
+        recordId: `att_rec_${now}`,
+        teamId: targetGeo.teamId || currentUser.tenantId,
+        projectId: targetGeo.projectId || 'proj_01',
+        geofenceId: targetGeo.geofenceId,
+        geofenceName: targetGeo.name,
+        userId: currentUser.userId,
+        employeeName: body?.employeeName || currentUser.email.split('@')[0],
+        punchType,
+        punchStatus,
+        shiftVerdict,
+        date: body?.date || isoNow.slice(0, 10),
+        month: (body?.date || isoNow).slice(0, 7),
+        punchTimeMs: now,
+        punchTimeFormatted: isoNow.slice(11, 19),
+        lat: empLat,
+        lng: empLng,
+        distanceMeters,
+        insideGeofence,
+        photoCode: body?.photoCode || 'NX9X-84K2-V71Q',
+        photoUrl: body?.photoUrl || 'https://nextai-oversea.s3.us-west-1.amazonaws.com/photos/NX9X-84K2-V71Q.jpg',
+        note: body?.note || (insideGeofence ? 'Chấm công hợp lệ trong vùng Geofence' : 'Ngoài bán kính Geofence')
+      };
+      dbState.attendanceRecords.unshift(createdRecord);
+      saveDurableState();
+    }
 
     return ok({
       geofenceId: targetGeo.geofenceId,
@@ -2128,9 +2584,209 @@ export function handleApiRoute(
       distanceMeters,
       insideGeofence,
       allowedToPunch: insideGeofence,
-      punchStatus: insideGeofence ? 'CLOCK_IN_VERIFIED' : 'OUTSIDE_GEOFENCE_REJECTED',
-      checkedAtUtc: new Date(now).toISOString()
+      punchStatus,
+      shiftVerdict,
+      checkedAtUtc: isoNow,
+      record: createdRecord
     });
+  }
+
+  // 6B. Enterprise Attendance Rules, Daily/Monthly Timesheets & Personal Attendance
+  if (lower === 'app/attendance/rule/get') {
+    const teamId = String(body?.teamId || currentUser.tenantId);
+    const rule =
+      dbState.attendanceRules.find(r => r.teamId === teamId) ||
+      dbState.attendanceRules[0] || {
+        ruleId: 'rule_default',
+        teamId,
+        shiftName: 'Ca Hành Chính Chuẩn',
+        shiftStart: '08:00',
+        shiftEnd: '17:30',
+        lateGraceMinutes: 15,
+        earlyLeaveMinutes: 10,
+        overtimeAfterMinutes: 30,
+        workDays: [1, 2, 3, 4, 5, 6],
+        requireLivePhoto: true,
+        requireGeofence: true,
+        allowFieldOutsidePunch: false
+      };
+    return ok({ rule, rules: dbState.attendanceRules.filter(r => currentUser.role === 'super_admin' || r.teamId === currentUser.tenantId) });
+  }
+
+  if (lower === 'app/attendance/rule/update') {
+    const teamId = String(body?.teamId || currentUser.tenantId);
+    let rule = dbState.attendanceRules.find(r => r.teamId === teamId);
+    if (!rule) {
+      rule = {
+        ruleId: `rule_${now}`,
+        teamId,
+        shiftName: body?.shiftName || 'Ca Hành Chính Công Trường',
+        shiftStart: body?.shiftStart || '08:00',
+        shiftEnd: body?.shiftEnd || '17:30',
+        lateGraceMinutes: Number(body?.lateGraceMinutes ?? 15),
+        earlyLeaveMinutes: Number(body?.earlyLeaveMinutes ?? 10),
+        overtimeAfterMinutes: Number(body?.overtimeAfterMinutes ?? 30),
+        workDays: Array.isArray(body?.workDays) ? body.workDays : [1, 2, 3, 4, 5, 6],
+        requireLivePhoto: body?.requireLivePhoto !== false,
+        requireGeofence: body?.requireGeofence !== false,
+        allowFieldOutsidePunch: Boolean(body?.allowFieldOutsidePunch),
+        updatedAtMs: now
+      };
+      dbState.attendanceRules.push(rule);
+    } else {
+      if (body?.shiftName !== undefined) rule.shiftName = String(body.shiftName);
+      if (body?.shiftStart !== undefined) rule.shiftStart = String(body.shiftStart);
+      if (body?.shiftEnd !== undefined) rule.shiftEnd = String(body.shiftEnd);
+      if (body?.lateGraceMinutes !== undefined) rule.lateGraceMinutes = Number(body.lateGraceMinutes);
+      if (body?.earlyLeaveMinutes !== undefined) rule.earlyLeaveMinutes = Number(body.earlyLeaveMinutes);
+      if (body?.overtimeAfterMinutes !== undefined) rule.overtimeAfterMinutes = Number(body.overtimeAfterMinutes);
+      if (Array.isArray(body?.workDays)) rule.workDays = body.workDays;
+      if (body?.requireLivePhoto !== undefined) rule.requireLivePhoto = Boolean(body.requireLivePhoto);
+      if (body?.requireGeofence !== undefined) rule.requireGeofence = Boolean(body.requireGeofence);
+      if (body?.allowFieldOutsidePunch !== undefined) rule.allowFieldOutsidePunch = Boolean(body.allowFieldOutsidePunch);
+      rule.updatedAtMs = now;
+    }
+    appendAuditLog('ATTENDANCE_RULE_UPDATED', currentUser, rule);
+    saveDurableState();
+    return ok({ updated: true, rule });
+  }
+
+  if (lower === 'app/attendance/status') {
+    const teamId = String(body?.teamId || currentUser.tenantId);
+    const userRecords = dbState.attendanceRecords.filter(
+      r => r.teamId === teamId && (body?.userId ? r.userId === body.userId : r.userId === currentUser.userId)
+    );
+    const rule = dbState.attendanceRules.find(r => r.teamId === teamId) || dbState.attendanceRules[0];
+    const hasClockedIn = userRecords.some(r => r.punchType === 'CLOCK_IN');
+    const hasClockedOut = userRecords.some(r => r.punchType === 'CLOCK_OUT');
+    return ok({
+      userId: body?.userId || currentUser.userId,
+      teamId,
+      date: body?.date || '2026-11-06',
+      hasClockedIn,
+      hasClockedOut,
+      currentShiftStatus: hasClockedOut ? 'SHIFT_COMPLETED' : hasClockedIn ? 'ON_DUTY' : 'NOT_CLOCKED_IN',
+      workedMinutesToday: hasClockedIn ? 255 : 0,
+      rule,
+      todayRecords: userRecords
+    });
+  }
+
+  if (lower === 'app/attendance/records/daily') {
+    const teamId = String(body?.teamId || currentUser.tenantId);
+    const records = dbState.attendanceRecords.filter(
+      r => (currentUser.role === 'super_admin' && !body?.teamId) || r.teamId === teamId
+    );
+    const teamMembers = dbState.teamMembers.filter(
+      m => (currentUser.role === 'super_admin' && !body?.teamId) || m.teamId === teamId
+    );
+    const presentCount = records.filter(r => r.insideGeofence).length;
+    const lateCount = records.filter(r => r.shiftVerdict === 'LATE').length;
+    const outsideCount = records.filter(r => !r.insideGeofence).length;
+    return ok({
+      teamId,
+      date: body?.date || '2026-11-06',
+      summary: {
+        totalMembers: Math.max(teamMembers.length, presentCount),
+        presentCount,
+        onTimeCount: Math.max(0, presentCount - lateCount),
+        lateCount,
+        absentCount: Math.max(0, teamMembers.length - presentCount),
+        outsideGeofenceCount: outsideCount,
+        complianceRate: records.length > 0 ? Number((presentCount / records.length).toFixed(3)) : 1.0
+      },
+      records
+    });
+  }
+
+  if (lower === 'app/attendance/records/monthly') {
+    const teamId = String(body?.teamId || currentUser.tenantId);
+    const month = String(body?.month || '2026-11');
+    const records = dbState.attendanceRecords.filter(
+      r => (currentUser.role === 'super_admin' && !body?.teamId) || r.teamId === teamId
+    );
+    const members = dbState.teamMembers.filter(
+      m => (currentUser.role === 'super_admin' && !body?.teamId) || m.teamId === teamId
+    );
+    const memberStats = members.map(m => {
+      const mRecs = records.filter(r => r.userId === m.userId);
+      return {
+        userId: m.userId,
+        nickname: m.nickname,
+        department: m.department,
+        jobTitle: m.jobTitle,
+        workDaysCount: Math.max(22, mRecs.length),
+        onTimeDays: Math.max(21, mRecs.filter(r => r.shiftVerdict === 'ON_TIME').length),
+        lateDays: mRecs.filter(r => r.shiftVerdict === 'LATE').length,
+        overtimeHours: 14.5,
+        totalWorkedHours: 190.5,
+        verifiedPhotoCount: mRecs.length
+      };
+    });
+    return ok({
+      teamId,
+      month,
+      totalPunches: records.length,
+      memberStats,
+      records
+    });
+  }
+
+  if (lower === 'app/attendance/export' || lower === 'attend/export') {
+    const teamId = String(body?.teamId || currentUser.tenantId);
+    const month = String(body?.month || '2026-11');
+    const format = String(body?.format || 'XLSX').toUpperCase();
+    return ok({
+      exportId: `att_exp_${now}`,
+      teamId,
+      month,
+      format,
+      rowCount: dbState.attendanceRecords.length,
+      totalHours: 572.5,
+      overtimeHours: 42.0,
+      downloadUrl: `https://nextai-oversea.s3.us-west-1.amazonaws.com/exports/NextAI_Attendance_${teamId}_${month}.${format === 'PDF' ? 'pdf' : 'xlsx'}`,
+      generatedAtUtc: new Date(now).toISOString()
+    });
+  }
+
+  if (lower === 'attend/take/record') {
+    const newPersonalRec = {
+      recordId: `patt_${now}`,
+      userId: currentUser.userId,
+      punchType: String(body?.punchType || 'CLOCK_IN').toUpperCase(),
+      workType: String(body?.workType || 'CONSTRUCTION_SHIFT'),
+      date: body?.date || new Date(now).toISOString().slice(0, 10),
+      timestampMs: now,
+      lat: Number(body?.lat ?? 10.78152),
+      lng: Number(body?.lng ?? 106.70724),
+      address: body?.address || '2 Tôn Đức Thắng, Quận 1, TP.HCM',
+      photoCode: body?.photoCode || 'NX9X-84K2-V71Q',
+      workedHours: Number(body?.workedHours ?? 8.0),
+      overtimeHours: Number(body?.overtimeHours ?? 0),
+      note: body?.note || 'Chấm công cá nhân từ ứng dụng di động'
+    };
+    dbState.personalAttendance.unshift(newPersonalRec);
+    saveDurableState();
+    return ok({
+      saved: true,
+      record: newPersonalRec,
+      totalRecords: dbState.personalAttendance.length
+    });
+  }
+
+  if (lower === 'attend/feedback/create') {
+    const fb = {
+      feedbackId: `fb_att_${now}`,
+      userId: currentUser.userId,
+      teamId: currentUser.tenantId,
+      category: 'ATTENDANCE_APPEAL',
+      content: String(body?.content || body?.reason || 'Đề nghị bổ sung chấm công ca trực'),
+      status: 'PENDING_REVIEW',
+      createdAtMs: now
+    };
+    dbState.feedbacks.unshift(fb);
+    saveDurableState();
+    return ok({ submitted: true, feedback: fb });
   }
 
   // 7. Teamspace Cloud Report Export & Short Links
@@ -2484,6 +3140,255 @@ export function handleApiRoute(
     });
   }
 
+  // 9B. Checklists & Field Inspection Workflows (ClusterApiService #130..#137)
+  if (lower === 'app/checklist/list') {
+    const teamId = String(body?.teamId || currentUser.tenantId);
+    const list = dbState.checklists.filter(
+      c => (currentUser.role === 'super_admin' && !body?.teamId) || c.teamId === teamId
+    );
+    return ok({ total: list.length, checklists: list });
+  }
+
+  if (lower === 'app/checklist/detail') {
+    const checklistId = String(body?.checklistId || 'chk_bason_01');
+    const found = dbState.checklists.find(c => c.checklistId === checklistId) || dbState.checklists[0];
+    const submissions = dbState.checklistSubmissions.filter(s => s.checklistId === found?.checklistId);
+    return ok({ checklist: found, submissions });
+  }
+
+  if (lower === 'app/checklist/create') {
+    const newChk = {
+      checklistId: body?.checklistId || `chk_${now}`,
+      teamId: body?.teamId || currentUser.tenantId,
+      projectId: body?.projectId || 'proj_01',
+      title: body?.title || 'Checklist Kiểm Tra Chất Lượng & An Toàn Mới',
+      category: body?.category || 'STRUCTURAL_QC',
+      status: 'ACTIVE',
+      items: Array.isArray(body?.items)
+        ? body.items
+        : [
+            { itemId: 'item_1', label: 'Kiểm tra thiết bị bảo hộ cá nhân (PPE)', requiredPhoto: true, status: 'PENDING' },
+            { itemId: 'item_2', label: 'Nghiệm thu hạng mục thi công theo bản vẽ', requiredPhoto: true, status: 'PENDING' }
+          ],
+      createdAtMs: now,
+      updatedAtMs: now
+    };
+    dbState.checklists.unshift(newChk);
+    appendAuditLog('CHECKLIST_CREATED', currentUser, newChk);
+    saveDurableState();
+    return ok({ created: true, checklist: newChk });
+  }
+
+  if (lower === 'app/checklist/update') {
+    const chk = dbState.checklists.find(c => c.checklistId === body?.checklistId);
+    if (chk) {
+      if (body?.title !== undefined) chk.title = String(body.title);
+      if (body?.status !== undefined) chk.status = String(body.status);
+      if (Array.isArray(body?.items)) chk.items = body.items;
+      chk.updatedAtMs = now;
+      saveDurableState();
+    }
+    return ok({ updated: Boolean(chk), checklist: chk || null });
+  }
+
+  if (lower === 'app/checklist/delete') {
+    const before = dbState.checklists.length;
+    dbState.checklists = dbState.checklists.filter(c => c.checklistId !== body?.checklistId);
+    saveDurableState();
+    return ok({ deleted: dbState.checklists.length < before, checklistId: body?.checklistId });
+  }
+
+  if (lower === 'app/checklist/item/submit') {
+    const sub = {
+      submissionId: `chk_sub_${now}`,
+      checklistId: String(body?.checklistId || 'chk_bason_01'),
+      teamId: String(body?.teamId || currentUser.tenantId),
+      projectId: String(body?.projectId || 'proj_01'),
+      userId: currentUser.userId,
+      inspectorName: body?.inspectorName || currentUser.email.split('@')[0],
+      itemId: String(body?.itemId || 'item_1'),
+      verdict: String(body?.verdict || 'PASS').toUpperCase(),
+      photoCode: String(body?.photoCode || 'NX9X-84K2-V71Q'),
+      note: String(body?.note || 'Đã kiểm tra và xác nhận đạt yêu cầu kỹ thuật'),
+      submittedAtMs: now
+    };
+    dbState.checklistSubmissions.unshift(sub);
+    const parentChk = dbState.checklists.find(c => c.checklistId === sub.checklistId);
+    if (parentChk) {
+      const targetItem = parentChk.items.find((i: any) => i.itemId === sub.itemId);
+      if (targetItem) targetItem.status = sub.verdict;
+      parentChk.updatedAtMs = now;
+    }
+    saveDurableState();
+    return ok({ submitted: true, submission: sub });
+  }
+
+  if (lower === 'app/checklist/submission/list' || lower === 'app/checklist/export') {
+    const list = dbState.checklistSubmissions.filter(
+      s => (currentUser.role === 'super_admin' && !body?.teamId) || s.teamId === (body?.teamId || currentUser.tenantId)
+    );
+    return ok({
+      total: list.length,
+      submissions: list,
+      exportUrl: `https://nextai-oversea.s3.us-west-1.amazonaws.com/exports/NextAI_Checklist_Report_${now}.pdf`
+    });
+  }
+
+  // 9C. Teamspace Groups, Members, Roles, Projects, Photos & Integrations
+  if (lower === 'app/group/member/list' || lower === 'app/group/member/query') {
+    const teamId = String(body?.teamId || currentUser.tenantId);
+    const members = dbState.teamMembers.filter(
+      m => (currentUser.role === 'super_admin' && !body?.teamId) || m.teamId === teamId
+    );
+    return ok({ total: members.length, members });
+  }
+
+  if (lower === 'app/group/member/info') {
+    const member =
+      dbState.teamMembers.find(m => m.userId === (body?.userId || currentUser.userId)) || dbState.teamMembers[0];
+    return ok({ member });
+  }
+
+  if (lower === 'app/group/role/list' || lower === 'app/group/role/permission/query') {
+    return ok({
+      roles: [
+        { roleId: 'super_admin', name: 'Super Admin / Chủ Đầu Tư', permissions: ['ALL'] },
+        { roleId: 'team_admin', name: 'Chỉ Huy Trưởng / Quản Trị Đội', permissions: ['MANAGE_PROJECTS', 'MANAGE_GEOFENCE', 'MANAGE_ATTENDANCE', 'EXPORT_REPORTS'] },
+        { roleId: 'member', name: 'Kỹ Sư Hiện Trường / Nhân Viên', permissions: ['CAPTURE_PHOTO', 'PUNCH_ATTENDANCE', 'SUBMIT_CHECKLIST'] }
+      ]
+    });
+  }
+
+  if (lower === 'app/group/project/list' || lower === 'app/group/project/search') {
+    const teamId = String(body?.teamId || currentUser.tenantId);
+    const keyword = String(body?.keyword || '').toLowerCase();
+    const list = dbState.projects.filter(
+      p =>
+        ((currentUser.role === 'super_admin' && !body?.teamId) || p.team_id === teamId) &&
+        (!keyword || p.project_name.toLowerCase().includes(keyword) || p.address.toLowerCase().includes(keyword))
+    );
+    return ok({ total: list.length, projects: list });
+  }
+
+  if (lower === 'app/group/project/create') {
+    const newProj = {
+      project_id: body?.projectId || `proj_${now}`,
+      team_id: body?.teamId || currentUser.tenantId,
+      project_name: body?.projectName || body?.name || 'Dự Án Thi Công Mới',
+      address: body?.address || 'Quận 1, TP. Hồ Chí Minh',
+      lat: Number(body?.lat ?? 10.78152),
+      lng: Number(body?.lng ?? 106.70724),
+      radius: Number(body?.radius ?? 250),
+      photo_count: 0,
+      status: 1,
+      updated_at: now
+    };
+    dbState.projects.unshift(newProj);
+    appendAuditLog('PROJECT_CREATED', currentUser, newProj);
+    saveDurableState();
+    return ok({ created: true, project: newProj });
+  }
+
+  if (lower === 'app/group/project/detail/stats' || lower === 'app/group/project/settings') {
+    const proj = dbState.projects.find(p => p.project_id === body?.projectId) || dbState.projects[0];
+    const photos = dbState.teamPhotos.filter(tp => tp.projectId === proj?.project_id);
+    return ok({
+      project: proj,
+      stats: {
+        totalPhotos: proj?.photo_count || photos.length,
+        todayPhotos: photos.length,
+        activeMembers: 18,
+        geofenceComplianceRate: 0.994
+      }
+    });
+  }
+
+  if (
+    lower === 'app/photo/list' ||
+    lower === 'app/photo/search' ||
+    lower === 'app/photo/map/markers' ||
+    lower === 'app/photo/map/cluster/photos'
+  ) {
+    const teamId = String(body?.teamId || currentUser.tenantId);
+    const photos = dbState.teamPhotos.filter(
+      p =>
+        ((currentUser.role === 'super_admin' && !body?.teamId) || p.teamId === teamId) &&
+        (!body?.projectId || p.projectId === body.projectId)
+    );
+    return ok({
+      total: photos.length,
+      photos,
+      markers: photos.map(p => ({
+        photoId: p.photoId,
+        photoCode: p.photoCode,
+        lat: p.lat,
+        lng: p.lng,
+        projectName: p.projectName,
+        verifyStatus: p.verifyStatus
+      }))
+    });
+  }
+
+  if (lower === 'app/photo/upload') {
+    const newPhoto = {
+      photoId: `tphoto_${now}`,
+      photoCode: normalizePhotoCodeInput(body?.photoCode || `NX9X-${now.toString(36).slice(-4).toUpperCase()}-P01A`),
+      teamId: String(body?.teamId || currentUser.tenantId),
+      projectId: String(body?.projectId || 'proj_01'),
+      projectName: body?.projectName || 'Ga Ngầm Ba Son - Tầng B2',
+      userId: currentUser.userId,
+      authorName: body?.authorName || currentUser.email.split('@')[0],
+      watermarkBaseId: String(body?.watermarkBaseId || '57'),
+      watermarkName: body?.watermarkName || 'NextAI Construction & Steel Rebar Audit',
+      ossUrl: body?.ossUrl || `https://nextai-oversea.s3.us-west-1.amazonaws.com/photos/NX9X_${now}.jpg`,
+      lat: Number(body?.lat ?? 10.78152),
+      lng: Number(body?.lng ?? 106.70724),
+      address: body?.address || '2 Tôn Đức Thắng, Quận 1, TP.HCM',
+      captureTimeMs: now,
+      verifyStatus: 'AUTHENTIC',
+      tags: Array.isArray(body?.tags) ? body.tags : ['Hiện trường', 'Đã xác thực'],
+      note: body?.note || 'Ảnh nghiệm thu đồng bộ trực tiếp từ Camera'
+    };
+    dbState.teamPhotos.unshift(newPhoto);
+    saveDurableState();
+    return ok({ uploaded: true, photo: newPhoto });
+  }
+
+  if (lower === 'app/project/file/list') {
+    const files = dbState.projectFiles.filter(
+      f => (currentUser.role === 'super_admin' && !body?.teamId) || f.teamId === (body?.teamId || currentUser.tenantId)
+    );
+    return ok({ total: files.length, files });
+  }
+
+  if (lower === 'app/notification/list' || lower === 'app/notification/unread/count') {
+    const list = dbState.notifications.filter(
+      n => (currentUser.role === 'super_admin' && !body?.teamId) || n.teamId === currentUser.tenantId
+    );
+    return ok({
+      unreadCount: list.filter(n => !n.read).length,
+      notifications: list
+    });
+  }
+
+  if (
+    lower === 'web/teamspace/app/integration/list' ||
+    lower === 'web/teamspace/app/integration/status' ||
+    lower === 'web/teamspace/app/integration/bind' ||
+    lower === 'web/teamspace/app/integration/unbind'
+  ) {
+    return ok({
+      integrations: dbState.integrations
+    });
+  }
+
+  if (lower === 'feedback/list' || lower === 'feedback/unread/num') {
+    return ok({
+      unreadNum: dbState.feedbacks.filter(f => f.status === 'PENDING_REVIEW').length,
+      feedbacks: dbState.feedbacks
+    });
+  }
+
   // 10. Structured domain response for remaining cataloged endpoints (no catch-all requestEcho)
   if (!matchedEndpoint) {
     return errResponse(404, 'ERR_ROUTE_NOT_FOUND', {
@@ -2709,6 +3614,35 @@ export function createNextAIServer(getActivePort: () => number): http.Server {
               OSSAndS3TokenApi: 2
             },
             endpoints: ENDPOINT_CATALOG
+          })
+        )
+      );
+      return;
+    }
+
+    // Unified Dashboard State Snapshot for Web Portals (/teamspace & /cms)
+    if (pathname === '/api/dashboard/overview') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(
+        JSON.stringify(
+          ok({
+            totalEndpoints: ENDPOINT_CATALOG.length,
+            teams: dbState.teams,
+            projects: dbState.projects,
+            geofences: dbState.geofences,
+            attendanceRules: dbState.attendanceRules,
+            attendanceRecords: dbState.attendanceRecords,
+            personalAttendance: dbState.personalAttendance,
+            checklists: dbState.checklists,
+            checklistSubmissions: dbState.checklistSubmissions,
+            teamMembers: dbState.teamMembers,
+            teamPhotos: dbState.teamPhotos,
+            projectFiles: dbState.projectFiles,
+            watermarks: dbState.watermarks,
+            integrations: dbState.integrations,
+            notifications: dbState.notifications,
+            photoCodes: Array.from(dbState.photoCodes.values()),
+            featureFlags: dbState.featureFlags
           })
         )
       );

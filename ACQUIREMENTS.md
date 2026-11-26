@@ -10,6 +10,7 @@
 | [ACQ-20261026-004](#acq-20261026-004--complete-brand-sanitization-and-namespace-migration-to-nextai) | STANDARD | ARCHITECTURE | Entire Workspace (`CONVERT/`) | Systematic mapping of legacy namespaces (`xhey`, `timemark`, `oceangalaxy`, `secneo`) to `com.nextai.camera` while preserving `/next/*` wire protocol compatibility | 2026-10-26 | Agent 1 - ARCHITECT |
 | [ACQ-20261026-005](#acq-20261026-005--hybrid-oltp-42-table-mirror-and-olap-star-schema-analytics-on-single-port-4580) | VALIDATED | DATABASE | Backend API & Data Layer (`Backend/`) | Combine 42-table Room SQLite parity schema with server-side OLAP analytical cubes on a unified Node.js + TypeScript service (Port `4580`) | 2026-10-26 | Agent 2 - BACKEND |
 | [ACQ-20261026-006](#acq-20261026-006--11-original-timemark-ui-baseline-and-gradle-free-android-sdk-build-pipeline) | STANDARD | MOBILE | Original Timemark UI Baseline (`apps/android/`) | Assemble 100% pure 1:1 Original Timemark UI (`v10.0.281`) from decompiled resources and compile/sign/deploy in `< 8 seconds` via `aapt2`/`javac`/`d8`/`apksigner` + Wireless ADB TLS | 2026-10-26 | Agent 3 - FRONTEND |
+| [ACQ-20261120-007](#acq-20261120-007--data-driven-json-asset-catalog-pattern-with-zero-dependency-jvm-verification) | STANDARD | ARCHITECTURE | Android Data Assets (`assets/i18n/`, `assets/notifications/`, `build_and_install_apk.ps1`) | Externalize large static datasets (50-language I18n, 365-day notifications) to UTF-8 JSON assets with pure-Java parsers & JVM unit tests to keep classes `<= 350` lines | 2026-11-20 | Agent 3 - FRONTEND |
 
 ---
 
@@ -457,3 +458,45 @@ Run `powershell -ExecutionPolicy Bypass -File E:\Decompiler\APP\IMAGE\Timemark\C
 | Time | Agent | Change |
 |---|---|---|
 | 2026-10-26T08:10:00Z | Agent 3 - FRONTEND | Promoted 1:1 Original Timemark UI Baseline & SDK pipeline to `STANDARD` |
+
+---
+
+## ACQ-20261120-007 — Data-Driven JSON Asset Catalog Pattern with Zero-Dependency JVM Verification
+
+- Status: STANDARD
+- Category: ARCHITECTURE
+- Component/Module: Android App Assets & Pure-Java Domain Parsers (`apps/android/app/src/main/assets/{i18n,notifications}/`)
+- Created at: 2026-11-20
+- Updated at: 2026-11-20
+- Owner/Agent: Agent 3 - FRONTEND
+- Tags: `i18n`, `notifications`, `json-asset`, `pure-jvm-test`, `agents-md`, `modularization`
+- Supersedes: Inline Java static `HashMap` / `String[]` content tables
+- Superseded by: None
+
+### Context / Problem
+
+FACT: Large static content sets (50 languages × 112 keys = 5,488 strings; 365 days × 3 slots = 1,095 notification bodies) bloat Java classes beyond `AGENTS.md` file-size limits (`<= 350` lines target, `<= 500` hard cap) and cannot be easily audited on a plain JDK 17 JVM when tightly coupled to `android.content.Context` or Android-only `org.json`.
+
+### Distilled knowledge
+
+DECISION: Store large static tables as compact UTF-8 (no BOM) JSON files under `app/src/main/assets/<domain>/`, parse them with a pure-Java parser (zero `android.*` imports), register the asset directory in BOTH APK (`$stageDir`) and AAB (`$aabBaseDir`) sections of `build_and_install_apk.ps1`, and enforce 100% coverage via pure-JVM unit tests run directly with JDK 17 `javac`/`java`.
+
+### When to use
+
+- Any static dataset with > 50 entries (translations, notification copybooks, template catalogs, pricing matrices).
+- Whenever refactoring a legacy God-class (`I18n.java`, `OriginalDialogs.java`, `WatermarkModel.java`) to comply with `AGENTS.md`.
+
+### When not to use
+
+- Tiny constant enums or 3–5 item UI config arrays where external file I/O adds unnecessary indirection.
+
+### Evidence / Verification
+
+- Test/benchmark/metric: `7/7` pure-JVM unit test suites (`I18nCatalogTest`, `WorkNotificationPlanTest`, `PlayBillingCatalogTest`, `PaywallPlanTest`, `AdFrequencyPolicyTest`, `BackNavigationControllerTest`, `IntroSlideSpecTest`) + `jar tf` inspection of signed `com.photo.gps.timenow-v3.0.1-release.aab` (`5.99 MB`).
+- Before: `I18n.java` was `547` lines with `37/50` languages completely missing.
+- After: `I18n.java` shrunk to `198` lines, `OriginalDialogs.java` reduced by `374` lines, `50/50` languages × `112` keys verified `100%` synced with `0` dead languages on both JVM and Samsung Galaxy A07 (`SM-A075F`).
+
+### Links
+
+- Related ERR-ID: [ERR-20261120-007](file:///E:/Decompiler/APP/IMAGE/Timemark/CONVERT/WORKTREE1/PROJECT_ERROR.md#err-20261120-007--37-of-50-languages-untranslated-in-i18n-and-rtl-bidi-misalignment), [ERR-20261120-008](file:///E:/Decompiler/APP/IMAGE/Timemark/CONVERT/WORKTREE1/PROJECT_ERROR.md#err-20261120-008--play-console-versioncode-3-already-used-and-explicit-asset-folder-packaging)
+- Files/Tests: `I18nCatalogParser.java`, `I18nCatalogTest.java`, `WorkNotificationCatalog.java`, `WorkNotificationPlanTest.java`, `build_and_install_apk.ps1`
