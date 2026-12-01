@@ -500,3 +500,49 @@ DECISION: Store large static tables as compact UTF-8 (no BOM) JSON files under `
 
 - Related ERR-ID: [ERR-20261120-007](file:///E:/Decompiler/APP/IMAGE/Timemark/CONVERT/WORKTREE1/PROJECT_ERROR.md#err-20261120-007--37-of-50-languages-untranslated-in-i18n-and-rtl-bidi-misalignment), [ERR-20261120-008](file:///E:/Decompiler/APP/IMAGE/Timemark/CONVERT/WORKTREE1/PROJECT_ERROR.md#err-20261120-008--play-console-versioncode-3-already-used-and-explicit-asset-folder-packaging)
 - Files/Tests: `I18nCatalogParser.java`, `I18nCatalogTest.java`, `WorkNotificationCatalog.java`, `WorkNotificationPlanTest.java`, `build_and_install_apk.ps1`
+
+---
+
+## ACQ-20261201-008 — Centralized GA4 Telemetry Schema, AdMob `OnPaidEventListener` Reporting & Automated Play Store Asset Spec Gate
+
+- Status: STANDARD
+- Category: TELEMETRY_AND_RELEASE
+- Component/Module: `com.nextai.camera.telemetry.*`, `com.nextai.camera.ads.AdRevenueReporter`, Google Play Store Asset Pipeline (`CONVERT/INFO/google-play-time-now/`)
+- Created at: 2026-12-01
+- Updated at: 2026-12-01
+- Owner/Agent: Agent 3 - FRONTEND & Agent 11 - DESIGNER
+- Tags: `ga4`, `admob`, `ad-revenue`, `telemetry`, `google-play-policy`, `aso`, `playwright`
+- Supersedes: Ad-hoc Firebase parameter strings and manual store graphic resizing
+- Superseded by: None
+
+### Context / Problem
+
+FACT: Unbounded diagnostic events exhaust GA4 reporting budgets and trigger sampling; unmonitored AdMob impressions report `$0` ad revenue; and Google Play Store screenshots must strictly avoid alpha channels (`24-bit RGB`), third-party ads, unverified feature claims, or clipped UI controls.
+
+### Distilled knowledge
+
+DECISION:
+1. Centralize every GA4 event/dimension key in `AnalyticsSchema.java` and gate high-frequency diagnostics through `TelemetryGuardPolicy.java` (pure-JVM tested).
+2. Route all AdMob paid callbacks through `AdRevenueReporter.java` with an explicit `AndroidManifest.xml` flag (`MANUAL_FIREBASE_AD_IMPRESSION`) for clean transition to AdMob ↔ Firebase auto-linking.
+3. Composite Google Play Store graphics deterministically via Playwright + Pillow from clean ad-free real-device captures with exact 1:1 non-cropping pane ratios (`object-fit: contain`), 24-bit RGB PNG export for covers/screenshots, and automated spec auditing (`audit_manifest.json`).
+
+### When to use
+
+- Whenever adding or modifying Firebase Analytics events, AdMob ad formats, or preparing multi-variant Google Play Store graphic sets.
+
+### When not to use
+
+- Do not leave `MANUAL_FIREBASE_AD_IMPRESSION="true"` once AdMob ↔ Firebase native auto-linking is turned on for the same GA4 property.
+- Never commit `CONVERT/INFO/` (contains release keystore/credentials) into Git.
+
+### Evidence / Verification
+
+- Test/benchmark/metric: `13/13` pure-JVM unit tests PASS (`AnalyticsSchemaTest`, `TelemetryGuardPolicyTest`, etc.), live USD `precise` `ad_impression` confirmed on `SM-A507FN`, and `33/33` Google Play PNGs audited with `0` errors in `CONVERT/INFO/google-play-time-now/audit_manifest.json`.
+- Before: `63.3%` GA4 quota wasted on routine diagnostics, `$0` AdMob revenue attribution, no multi-set Play Store graphics.
+- After: `0` diagnostic spam, verified USD `ad_impression` telemetry, all 9 Custom Dimensions synced, and 3 policy-compliant Play Store sets ready for approval.
+
+### Links
+
+- Related ERR-ID: [ERR-20261128-009](file:///E:/Decompiler/APP/IMAGE/Timemark/CONVERT/WORKTREE1/PROJECT_ERROR.md#err-20261128-009--ga4-event-quota-inflation-memory_metrictask_event-unaligned-custom-dimensions--0-admob-revenue)
+- Task/ADR: `TASK-WT1-TEL-0032`, `TASK-WT1-ADREV-0033`, `TASK-WT1-GA4-0034`, `TASK-WT1-ASO-0035`
+- Files/Tests: `AnalyticsSchema.java`, `TelemetryGuardPolicy.java`, `AdRevenueReporter.java`, `AnalyticsSchemaTest.java`, `TelemetryGuardPolicyTest.java`

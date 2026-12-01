@@ -1,14 +1,14 @@
 {
   "schema_version": "2.1.2",
-  "revision": 23,
-  "updated_at": "2026-11-20T16:50:00Z",
+  "revision": 24,
+  "updated_at": "2026-12-01T04:08:00Z",
   "updated_by": "agent-12-documentation",
-  "project_status": "timenow_v3_0_1_vc4_play_release_ready_teamspace_deferred",
+  "project_status": "timenow_v3_0_7_vc10_telemetry_adrev_and_play_assets_ready",
   "workspace_profile": "RECONSTRUCTION",
   "backend_port": 4580,
   "package_name": "com.photo.gps.timenow",
-  "active_tasks": 0,
-  "completed_tasks": 29,
+  "active_tasks": 1,
+  "completed_tasks": 36,
   "blocked_tasks": 0,
   "environment_readiness": {
     "local_verified": "pass_15_of_15_suites_and_2_physical_devices",
@@ -64,9 +64,10 @@
     "documentation": "idle",
     "adversary-auditor": "idle"
   },
-  "current_release": "v3.0.1-vc4-play-release",
-  "apk_artifact": "apps/android/app/build/outputs/apk/release/TimeNow-Release-v3.0.1-arm64.apk",
-  "aab_artifact": "apps/android/app/build/outputs/bundle/release/com.photo.gps.timenow-v3.0.1-release.aab",
+  "current_release": "v3.0.7-vc10-telemetry-adrev-play-assets",
+  "apk_artifact": "apps/android/app/build/outputs/apk/release/TimeNow-Release-v3.0.7-arm64.apk",
+  "aab_artifact": "apps/android/app/build/outputs/bundle/release/com.photo.gps.timenow-v3.0.7-release.aab",
+  "store_assets_dir": "../INFO/google-play-time-now",
   "health": {
     "build": "pass",
     "lint": "pass",

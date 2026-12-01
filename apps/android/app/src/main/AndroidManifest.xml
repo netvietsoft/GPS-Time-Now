@@ -187,6 +187,10 @@
         <meta-data
             android:name="com.nextai.camera.ads.NATIVE_ADVANCED_AD_UNIT_ID"
             android:value="ca-app-pub-4108090245719282/7130983073" />
+        <!-- Set to false after enabling AdMob <-> Firebase auto-link in AdMob Console to avoid 2x ad_impression -->
+        <meta-data
+            android:name="com.nextai.camera.ads.MANUAL_FIREBASE_AD_IMPRESSION"
+            android:value="true" />
 
         <!-- Google Mobile Ads SDK Activities, Provider & Service -->
         <activity

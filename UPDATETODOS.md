@@ -2,7 +2,7 @@
 
 > **Managed by**: `Agent 0 - CEO ORCHESTRATOR` & `Agent 12 - DOCUMENTATION`  
 > **Standard**: Development Workspace Standard V2.1.2  
-> **Last Updated**: `2026-11-20T16:50:00Z`
+> **Last Updated**: `2026-12-01T04:08:00Z`
 
 ---
 
@@ -82,3 +82,17 @@
 | `TASK-WT1-REL-0028` | `P0` | Signed Play Console Release Build **`v3.0.1` (`versionCode=4`)** (`targetSdk=36`, Play Billing `9.1.0`, 16 KB aligned, `0` LAN/mock/test IDs, `7/7` JVM tests PASS) | ✅ **DONE** | [`com.photo.gps.timenow-v3.0.1-release.aab`](file:///E:/Decompiler/APP/IMAGE/Timemark/CONVERT/WORKTREE1/apps/android/app/build/outputs/bundle/release/com.photo.gps.timenow-v3.0.1-release.aab) (`5.99 MB`, `jar verified`) + synced copy in `CONVERT/INFO/` |
 | `TASK-WT1-NEXT-0029` | `P2` | **Deferred (`v3.1+`)**: Full Teamspace B2B integration (Android Checklist item UI, Project/Member CRUD, Google Sign-In/OTP, real Cloud upload S3/Drive/OneDrive, Backend production deployment — currently hidden `View.GONE` for Play v3.0.1) | ⏸️ **DEFERRED** | Audited in `OriginalDialogs.java`, `MainActivity.java`, `WatermarkModel.java`, `Backend/src/server.ts` |
 | `TASK-WT1-NEXT-0030` | `P2` | **Optional AdMob Follow-up**: Create dedicated Native Advanced Ad Unit ID in AdMob Console to replace current `300x250 MEDIUM_RECTANGLE` fallback in `AndroidManifest.xml` (`NATIVE_ADVANCED_AD_UNIT_ID`) | ⏸️ **PENDING_CONFIG** | Current Banner fallback verified working in `NativeAdCardHost.java` |
+
+---
+
+## 5. Time Now `v3.0.7` (`versionCode=10`) Telemetry, Ad Revenue, Crashlytics/QA & Google Play Store Assets (`CONVERT/WORKTREE1/`, branch `feat/prototype2-ui`)
+
+| Task ID | Priority | Scope & Deliverable | Status | Verification Evidence |
+|---|:---:|---|:---:|---|
+| `TASK-WT1-CRASH-0030` | `P0` | Firebase Crashlytics SDK (`19.0.3`) + `CrashlyticsSanitizer`, optional `android.hardware.screen.portrait` (`required="false"`), remove `Replay feature guide` & redundant saved notifications, white video snap icon, Splash ad preload + App Open Ad + Intro interstitials + `AdsPolicyDialog` spacing | ✅ **DONE** | `CrashlyticsSanitizerTest` PASS + Play Console manifest availability verified |
+| `TASK-WT1-QA-0031` | `P0` | Automated & real-device QA on `SM-A507FN` fixing 5 bugs (Android 16 Startup ANR, `AdsPolicyDialog` button clip, Paywall subtitle truncation, `MessagingShareHelper` single-item fallback, `MapTileLoader` `hl=vi` + cache integrity) | ✅ **DONE** | Verified live on `SM-A507FN` with `0` crashes |
+| `TASK-WT1-TEL-0032` | `P0` | Cut `memory_metric` & `task_event` GA4 spam (`63.3%` volume causing API sampling) via `TelemetryGuardPolicy.java` & refactored `AppPerformanceAndMemoryTracker.java` (emit only on RAM > 80% / failures) | ✅ **DONE** | `TelemetryGuardPolicyTest` PASS (`13/13` JVM tests PASS) |
+| `TASK-WT1-ADREV-0033` | `P0` | Wire `AdRevenueReporter.java` (`OnPaidEventListener` → standard `ad_impression` with `value`/`currency`) across all 5 AdMob formats + `MANUAL_FIREBASE_AD_IMPRESSION` manifest flag | ✅ **DONE** | Live USD `precise` `ad_impression` events verified on `SM-A507FN` |
+| `TASK-WT1-GA4-0034` | `P1` | Align all 9 GA4 Admin Custom Dimensions (`AnalyticsSchema.java` + `FirebaseAnalyticsManager.java`), create GA4 Audience `Real Users (Exclude IN2025)` (`properties/561596763/audiences/16425600599`), build signed Release **`v3.0.7` (`versionCode=10`)** AAB (`7.86 MB`) & APK (`10.41 MB`) | ✅ **DONE** | `AnalyticsSchemaTest` PASS, `jarsigner` + `aapt2` verified, synced to `CONVERT/INFO/` |
+| `TASK-WT1-ASO-0035` | `P1` | Design & audit **3 complete Google Play Store asset sets (33 PNGs)** for **Time Now** (`set-1-precision-blue`, `set-2-obsidian-pro`, `set-3-field-amber` — Icon `512×512`, Cover `1024×500`, 5 Mobile `1080×1920`, 4 Tablet `1920×1080`, `preview_3_sets.html`, `audit_manifest.json`) | ✅ **DONE (AWAITING SELECTION)** | [`preview_3_sets.html`](file:///E:/Decompiler/APP/IMAGE/Timemark/CONVERT/INFO/google-play-time-now/preview_3_sets.html) & `audit_manifest.json` (`33/33 PASS | 0 ERRORS`) |
+| `TASK-WT1-NEXT-0031` | `P1` | **Play Console & AdMob Console Ops**: Select winning store graphic set (Bộ 1 / 2 / 3) to upload on Google Play Console, confirm AdMob ↔ Firebase auto-link (then flip `MANUAL_FIREBASE_AD_IMPRESSION="false"` to avoid 2× `ad_impression`), and disable `first_open` as Key Event in GA4 Admin | ⏳ **PENDING_USER_ACTION** | Ready in `CONVERT/INFO/google-play-time-now/` & `AndroidManifest.xml` |

@@ -24,6 +24,7 @@ import com.google.android.gms.ads.initialization.InitializationStatus;
 import com.google.android.gms.ads.initialization.OnInitializationCompleteListener;
 import com.nextai.camera.ads.AdFrequencyPolicy;
 import com.nextai.camera.ads.AdPreloadController;
+import com.nextai.camera.ads.AdRevenueReporter;
 import com.nextai.camera.ads.FullscreenAdPresenter;
 
 import java.lang.ref.WeakReference;
@@ -104,7 +105,7 @@ public final class AdsManager {
                         public void onInitializationComplete(InitializationStatus status) {
                             sSdkReady = true;
                             Log.i(TAG, "Google MobileAds SDK initialized for App ID: " + ADMOB_APP_ID);
-                            FirebaseAnalyticsManager.logAdEvent("sdk_init", ADMOB_APP_ID, "initialized");
+                            FirebaseAnalyticsManager.logAdEvent("sdk_init", ADMOB_APP_ID, "initialized", "mobile_ads_sdk");
                             PRELOADER.preloadAll(appCtx);
                         }
                     });
@@ -284,16 +285,22 @@ public final class AdsManager {
             holder.slot.setMinimumHeight(Math.max(
                     CupertinoUi.dp(act, 60), adSize.getHeightInPixels(act) + CupertinoUi.dp(act, 8)));
             ad.setAdUnitId(BANNER_UNIT_ID);
+            final String bannerType = holder.collapsibleBottom ? "banner_collapsible" : "banner";
+            final String bannerPlacement = holder.collapsibleBottom ? "ads_policy_collapsible" : "camera_anchored";
+            AdRevenueReporter.attach(ad, bannerType, BANNER_UNIT_ID, bannerPlacement);
             ad.setAdListener(new AdListener() {
                 @Override public void onAdLoaded() {
                     holder.adLoaded = true;
                     holder.retryCount = 0;
-                    FirebaseAnalyticsManager.logAdEvent(
-                            holder.collapsibleBottom ? "banner_collapsible" : "banner",
-                            BANNER_UNIT_ID, "sdk_loaded");
+                    FirebaseAnalyticsManager.logAdEvent(bannerType, BANNER_UNIT_ID, "sdk_loaded", bannerPlacement);
+                }
+                @Override public void onAdClicked() {
+                    FirebaseAnalyticsManager.logAdEvent(bannerType, BANNER_UNIT_ID, "clicked", bannerPlacement);
                 }
                 @Override public void onAdFailedToLoad(LoadAdError error) {
                     holder.adLoaded = false;
+                    FirebaseAnalyticsManager.logAdEvent(bannerType, BANNER_UNIT_ID, "load_failed",
+                            "code=" + error.getCode() + ":" + error.getMessage());
                     scheduleBannerRetry(act, holder, error);
                 }
             });

@@ -133,7 +133,7 @@ public final class NativeAdCardHost {
 
                         @Override
                         public void onAdClicked() {
-                            FirebaseAnalyticsManager.logAdEvent("native", unitId, "clicked");
+                            FirebaseAnalyticsManager.logAdEvent("native", unitId, "clicked", "ads_policy_native");
                         }
                     })
                     .withNativeAdOptions(new NativeAdOptions.Builder()
@@ -152,11 +152,12 @@ public final class NativeAdCardHost {
             activeNativeAd.destroy();
         }
         activeNativeAd = nativeAd;
+        AdRevenueReporter.attach(act, nativeAd, unitId, "ads_policy_native");
         NativeAdView adView = buildNativeAdView(nativeAd);
         adSlot.removeAllViews();
         adSlot.addView(adView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        FirebaseAnalyticsManager.logAdEvent("native", unitId, "loaded");
+        FirebaseAnalyticsManager.logAdEvent("native", unitId, "loaded", "ads_policy_native");
     }
 
     private NativeAdView buildNativeAdView(NativeAd ad) {
@@ -241,19 +242,28 @@ public final class NativeAdCardHost {
             final AdView adView = new AdView(act);
             adView.setAdUnitId(AdsManager.BANNER_UNIT_ID);
             adView.setAdSize(AdSize.MEDIUM_RECTANGLE);
+            AdRevenueReporter.attach(adView, "native_mrec", AdsManager.BANNER_UNIT_ID, "ads_policy_mrec");
             adView.setAdListener(new AdListener() {
                 @Override
                 public void onAdLoaded() {
                     if (destroyed) return;
                     statusTv.setVisibility(View.GONE);
-                    FirebaseAnalyticsManager.logAdEvent("native_mrec", AdsManager.BANNER_UNIT_ID, "loaded");
+                    FirebaseAnalyticsManager.logAdEvent(
+                            "native_mrec", AdsManager.BANNER_UNIT_ID, "loaded", "ads_policy_mrec");
+                }
+
+                @Override
+                public void onAdClicked() {
+                    FirebaseAnalyticsManager.logAdEvent(
+                            "native_mrec", AdsManager.BANNER_UNIT_ID, "clicked", "ads_policy_mrec");
                 }
 
                 @Override
                 public void onAdFailedToLoad(LoadAdError error) {
                     Log.w(TAG, "Fallback MREC ad failed: " + error.getMessage());
                     FirebaseAnalyticsManager.logAdEvent(
-                            "native_mrec", AdsManager.BANNER_UNIT_ID, "load_failed", error.getMessage());
+                            "native_mrec", AdsManager.BANNER_UNIT_ID, "load_failed",
+                            "code=" + error.getCode() + ":" + error.getMessage());
                 }
             });
             fallbackAdView = adView;

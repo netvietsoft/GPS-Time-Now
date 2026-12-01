@@ -8,15 +8,16 @@ import android.util.Log;
 
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.analytics.FirebaseAnalytics;
+import com.nextai.camera.telemetry.AnalyticsSchema;
 
 import org.json.JSONObject;
 
 import java.util.Iterator;
-import java.util.Locale;
 
 /**
  * Production Firebase Analytics & Telemetry Manager.
- * Reads configuration exclusively from res/values/strings.xml via FirebaseApp.
+ * Parameter names strictly match the 9 Custom Dimensions registered in GA4 Admin
+ * (properties/561596763) and standard GA4 ad_impression (ILRD) revenue schema.
  */
 public final class FirebaseAnalyticsManager {
 
@@ -56,7 +57,7 @@ public final class FirebaseAnalyticsManager {
         }
         com.nextai.camera.crash.FirebaseCrashlyticsManager.setScreenContext(screenName);
         Bundle params = new Bundle();
-        params.putString(FirebaseAnalytics.Param.SCREEN_NAME, sanitizeParam(screenName));
+        params.putString(FirebaseAnalytics.Param.SCREEN_NAME, AnalyticsSchema.sanitizeParam(screenName));
         params.putString(FirebaseAnalytics.Param.SCREEN_CLASS, "MainActivity");
         logEvent(FirebaseAnalytics.Event.SCREEN_VIEW, params);
     }
@@ -67,35 +68,64 @@ public final class FirebaseAnalyticsManager {
 
     public static void logButtonClick(String buttonName, String extraKey, String extraValue) {
         Bundle params = new Bundle();
-        params.putString("button_id", sanitizeParam(buttonName));
+        params.putString(AnalyticsSchema.PARAM_BUTTON_ID, AnalyticsSchema.sanitizeParam(buttonName));
         if (extraKey != null && !extraKey.isEmpty() && extraValue != null) {
-            params.putString(sanitizeName(extraKey), sanitizeParam(extraValue));
+            String safeKey = AnalyticsSchema.sanitizeName(extraKey);
+            String safeVal = AnalyticsSchema.sanitizeParam(extraValue);
+            params.putString(safeKey, safeVal);
+            if (!AnalyticsSchema.PARAM_DETAILS.equals(safeKey) && !AnalyticsSchema.PARAM_MODE.equals(safeKey)) {
+                params.putString(AnalyticsSchema.PARAM_DETAILS, AnalyticsSchema.sanitizeParam(safeKey + "=" + safeVal));
+            }
         }
-        logEvent("ui_button_click", params);
+        logEvent(AnalyticsSchema.EVENT_UI_BUTTON_CLICK, params);
     }
 
     public static void logCameraCapture(String mode, String resolution, String ratio, String templateName) {
         Bundle params = new Bundle();
-        params.putString("capture_mode", sanitizeParam(mode));
-        params.putString("resolution", sanitizeParam(resolution));
-        params.putString("aspect_ratio", sanitizeParam(ratio));
-        params.putString("watermark_template", sanitizeParam(templateName));
-        logEvent("camera_capture", params);
+        params.putString(AnalyticsSchema.PARAM_MODE, AnalyticsSchema.nonEmptyOrDefault(mode, "photo"));
+        params.putString(AnalyticsSchema.PARAM_WATERMARK_TITLE, AnalyticsSchema.nonEmptyOrDefault(templateName, "Watermark"));
+        params.putString(AnalyticsSchema.PARAM_DETAILS, AnalyticsSchema.buildCaptureDetails(resolution, ratio));
+        params.putString(AnalyticsSchema.PARAM_RESOLUTION, AnalyticsSchema.sanitizeParam(resolution));
+        params.putString(AnalyticsSchema.PARAM_ASPECT_RATIO, AnalyticsSchema.sanitizeParam(ratio));
+        logEvent(AnalyticsSchema.EVENT_CAMERA_CAPTURE, params);
     }
 
-    public static void logAdEvent(String adType, String unitId, String status) {
-        logAdEvent(adType, unitId, status, null);
+    public static void logAdEvent(String adType, String unitId, String action) {
+        logAdEvent(adType, unitId, action, null);
     }
 
-    public static void logAdEvent(String adType, String unitId, String status, String detail) {
+    public static void logAdEvent(String adType, String unitId, String action, String details) {
         Bundle params = new Bundle();
-        params.putString("ad_type", sanitizeParam(adType));
-        params.putString("ad_unit_id", sanitizeParam(unitId));
-        params.putString("ad_status", sanitizeParam(status));
-        if (detail != null && !detail.isEmpty()) {
-            params.putString("ad_detail", sanitizeParam(detail));
-        }
-        logEvent("ad_lifecycle", params);
+        params.putString(AnalyticsSchema.PARAM_AD_TYPE, AnalyticsSchema.nonEmptyOrDefault(adType, "unknown"));
+        params.putString(AnalyticsSchema.PARAM_AD_UNIT_ID, AnalyticsSchema.sanitizeParam(unitId));
+        params.putString(AnalyticsSchema.PARAM_AD_ACTION, AnalyticsSchema.nonEmptyOrDefault(action, "unknown"));
+        params.putString(AnalyticsSchema.PARAM_DETAILS, AnalyticsSchema.nonEmptyOrDefault(details, action));
+        logEvent(AnalyticsSchema.EVENT_AD_LIFECYCLE, params);
+    }
+
+    public static void logAdImpression(String adFormat, String adUnitId, String adSource,
+                                       double value, String currency, String precision, String placement) {
+        Bundle params = new Bundle();
+        params.putString(FirebaseAnalytics.Param.AD_PLATFORM, AnalyticsSchema.AD_PLATFORM_ADMOB);
+        params.putString(FirebaseAnalytics.Param.AD_SOURCE,
+                AnalyticsSchema.nonEmptyOrDefault(adSource, AnalyticsSchema.AD_PLATFORM_ADMOB));
+        params.putString(FirebaseAnalytics.Param.AD_FORMAT, AnalyticsSchema.nonEmptyOrDefault(adFormat, "unknown"));
+        params.putString(FirebaseAnalytics.Param.AD_UNIT_NAME, AnalyticsSchema.sanitizeParam(adUnitId));
+        params.putString(FirebaseAnalytics.Param.CURRENCY, AnalyticsSchema.normalizeCurrency(currency));
+        params.putDouble(FirebaseAnalytics.Param.VALUE, Math.max(0.0, value));
+        params.putString(AnalyticsSchema.PARAM_PRECISION_TYPE, AnalyticsSchema.nonEmptyOrDefault(precision, "unknown"));
+        params.putString(AnalyticsSchema.PARAM_AD_TYPE, AnalyticsSchema.nonEmptyOrDefault(adFormat, "unknown"));
+        params.putString(AnalyticsSchema.PARAM_AD_UNIT_ID, AnalyticsSchema.sanitizeParam(adUnitId));
+        params.putString(AnalyticsSchema.PARAM_DETAILS, AnalyticsSchema.buildImpressionDetails(placement, precision));
+        logEvent(FirebaseAnalytics.Event.AD_IMPRESSION, params);
+    }
+
+    public static void logTaskEvent(String category, String action, String details) {
+        Bundle params = new Bundle();
+        params.putString(AnalyticsSchema.PARAM_CATEGORY, AnalyticsSchema.nonEmptyOrDefault(category, "system"));
+        params.putString(AnalyticsSchema.PARAM_ACTION, AnalyticsSchema.nonEmptyOrDefault(action, "unknown"));
+        params.putString(AnalyticsSchema.PARAM_DETAILS, AnalyticsSchema.nonEmptyOrDefault(details, action));
+        logEvent(AnalyticsSchema.EVENT_TASK_EVENT, params);
     }
 
     public static void logEvent(String eventName, JSONObject jsonParams) {
@@ -106,11 +136,11 @@ public final class FirebaseAnalyticsManager {
                 String key = keys.next();
                 Object val = jsonParams.opt(key);
                 if (val == null || val == JSONObject.NULL) continue;
-                String safeKey = sanitizeName(key);
+                String safeKey = AnalyticsSchema.sanitizeName(key);
                 if (val instanceof Number) {
                     bundle.putDouble(safeKey, ((Number) val).doubleValue());
                 } else {
-                    bundle.putString(safeKey, sanitizeParam(String.valueOf(val)));
+                    bundle.putString(safeKey, AnalyticsSchema.sanitizeParam(String.valueOf(val)));
                 }
             }
         }
@@ -131,7 +161,7 @@ public final class FirebaseAnalyticsManager {
             return;
         }
         try {
-            String safeName = sanitizeName(eventName);
+            String safeName = AnalyticsSchema.sanitizeName(eventName);
             fa.logEvent(safeName, params != null ? params : new Bundle());
         } catch (Throwable t) {
             Log.w(TAG, "logEvent warning (" + eventName + "): " + t.getMessage(), t);
@@ -152,8 +182,8 @@ public final class FirebaseAnalyticsManager {
             return;
         }
         try {
-            String safeName = sanitizeName(name);
-            String safeVal = value != null ? sanitizeParam(value) : "";
+            String safeName = AnalyticsSchema.sanitizeName(name);
+            String safeVal = value != null ? AnalyticsSchema.sanitizeParam(value) : "";
             if (safeVal.length() > 36) {
                 safeVal = safeVal.substring(0, 36);
             }
@@ -173,24 +203,6 @@ public final class FirebaseAnalyticsManager {
         } catch (Throwable t) {
             Log.w(TAG, "Unable to read PackageInfo.versionName: " + t.getMessage(), t);
         }
-        return "3.0.0";
-    }
-
-    private static String sanitizeName(String raw) {
-        if (raw == null) {
-            return "unknown";
-        }
-        String safe = raw.trim().toLowerCase(Locale.US).replaceAll("[^a-z0-9_]", "_");
-        if (safe.isEmpty() || Character.isDigit(safe.charAt(0))) {
-            safe = "e_" + safe;
-        }
-        return safe.length() > 40 ? safe.substring(0, 40) : safe;
-    }
-
-    private static String sanitizeParam(String raw) {
-        if (raw == null) {
-            return "";
-        }
-        return raw.length() > 100 ? raw.substring(0, 100) : raw;
+        return "3.0.7";
     }
 }

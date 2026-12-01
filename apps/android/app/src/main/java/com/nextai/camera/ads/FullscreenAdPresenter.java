@@ -182,7 +182,13 @@ public final class FullscreenAdPresenter {
                 }
             }
         };
+        AdRevenueReporter.attach(act, ad, appOpenUnitId, placement);
         ad.setFullScreenContentCallback(new FullScreenContentCallback() {
+            @Override
+            public void onAdClicked() {
+                FirebaseAnalyticsManager.logAdEvent("app_open_ad", appOpenUnitId, "clicked", placement);
+            }
+
             @Override
             public void onAdDismissedFullScreenContent() {
                 FirebaseAnalyticsManager.logAdEvent("app_open_ad", appOpenUnitId, "dismissed", placement);
@@ -192,6 +198,8 @@ public final class FullscreenAdPresenter {
             @Override
             public void onAdFailedToShowFullScreenContent(AdError adError) {
                 Log.w(TAG, "AppOpen show failed (" + placement + "): " + adError.getMessage());
+                FirebaseAnalyticsManager.logAdEvent("app_open_ad", appOpenUnitId, "show_failed",
+                        placement + ":" + adError.getCode());
                 finishOnce.run();
             }
         });
@@ -222,7 +230,13 @@ public final class FullscreenAdPresenter {
                 }
             }
         };
+        AdRevenueReporter.attach(act, ad, interstitialUnitId, placement);
         ad.setFullScreenContentCallback(new FullScreenContentCallback() {
+            @Override
+            public void onAdClicked() {
+                FirebaseAnalyticsManager.logAdEvent("interstitial", interstitialUnitId, "clicked", placement);
+            }
+
             @Override
             public void onAdDismissedFullScreenContent() {
                 FirebaseAnalyticsManager.logAdEvent("interstitial", interstitialUnitId, "dismissed", placement);
@@ -232,6 +246,8 @@ public final class FullscreenAdPresenter {
             @Override
             public void onAdFailedToShowFullScreenContent(AdError adError) {
                 Log.w(TAG, "Interstitial show failed (" + placement + "): " + adError.getMessage());
+                FirebaseAnalyticsManager.logAdEvent("interstitial", interstitialUnitId, "show_failed",
+                        placement + ":" + adError.getCode());
                 finishOnce.run();
             }
         });
@@ -252,10 +268,17 @@ public final class FullscreenAdPresenter {
             return;
         }
         policy.recordRewardedShown(System.currentTimeMillis());
+        AdRevenueReporter.attach(act, ad, rewardedUnitId, "reward_ad_free");
         ad.setFullScreenContentCallback(new FullScreenContentCallback() {
+            @Override
+            public void onAdClicked() {
+                FirebaseAnalyticsManager.logAdEvent("rewarded", rewardedUnitId, "clicked", "reward_ad_free");
+            }
+
             @Override
             public void onAdDismissedFullScreenContent() {
                 showingFullscreenAd = false;
+                FirebaseAnalyticsManager.logAdEvent("rewarded", rewardedUnitId, "dismissed", "reward_ad_free");
                 preloader.preloadRewarded(act);
             }
 
@@ -263,15 +286,17 @@ public final class FullscreenAdPresenter {
             public void onAdFailedToShowFullScreenContent(AdError adError) {
                 showingFullscreenAd = false;
                 Log.w(TAG, "Rewarded show failed: " + adError.getMessage());
+                FirebaseAnalyticsManager.logAdEvent("rewarded", rewardedUnitId, "show_failed",
+                        "reward_ad_free:" + adError.getCode());
                 runSafely(onUnavailable);
             }
         });
-        FirebaseAnalyticsManager.logAdEvent("rewarded", rewardedUnitId, "impression");
+        FirebaseAnalyticsManager.logAdEvent("rewarded", rewardedUnitId, "impression", "reward_ad_free");
         try {
             ad.show(act, new OnUserEarnedRewardListener() {
                 @Override
                 public void onUserEarnedReward(RewardItem rewardItem) {
-                    FirebaseAnalyticsManager.logAdEvent("rewarded", rewardedUnitId, "reward_granted");
+                    FirebaseAnalyticsManager.logAdEvent("rewarded", rewardedUnitId, "reward_granted", "reward_ad_free");
                     runSafely(onRewardEarned);
                 }
             });

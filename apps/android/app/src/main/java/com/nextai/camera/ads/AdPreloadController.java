@@ -301,7 +301,7 @@ public final class AdPreloadController {
         interstitialAd = ad;
         interstitialLoadedAtMs = System.currentTimeMillis();
         Log.i(TAG, "Interstitial preloaded and ready");
-        FirebaseAnalyticsManager.logAdEvent("interstitial", interstitialUnitId, "loaded");
+        FirebaseAnalyticsManager.logAdEvent("interstitial", interstitialUnitId, "loaded", "preload");
         notifyLoadListeners();
     }
 
@@ -312,6 +312,8 @@ public final class AdPreloadController {
         interstitialFailures++;
         long delayMs = policy.computeRetryDelayMs(interstitialFailures);
         Log.w(TAG, "Interstitial failed (" + err.getCode() + "): " + err.getMessage());
+        FirebaseAnalyticsManager.logAdEvent("interstitial", interstitialUnitId, "load_failed",
+                "code=" + err.getCode());
         if (delayMs > 0L && appCtx != null) {
             Log.w(TAG, "Scheduling interstitial retry #" + interstitialFailures + " in " + delayMs + "ms");
             interstitialRetryRunnable = new Runnable() {
@@ -328,7 +330,7 @@ public final class AdPreloadController {
         appOpenAd = ad;
         appOpenLoadedAtMs = System.currentTimeMillis();
         Log.i(TAG, "AppOpen preloaded and ready");
-        FirebaseAnalyticsManager.logAdEvent("app_open_ad", appOpenUnitId, "loaded");
+        FirebaseAnalyticsManager.logAdEvent("app_open_ad", appOpenUnitId, "loaded", "preload");
         notifyLoadListeners();
     }
 
@@ -339,6 +341,8 @@ public final class AdPreloadController {
         appOpenFailures++;
         long delayMs = policy.computeRetryDelayMs(appOpenFailures);
         Log.w(TAG, "AppOpen failed (" + err.getCode() + "): " + err.getMessage());
+        FirebaseAnalyticsManager.logAdEvent("app_open_ad", appOpenUnitId, "load_failed",
+                "code=" + err.getCode());
         if (delayMs > 0L && appCtx != null) {
             Log.w(TAG, "Scheduling app_open retry #" + appOpenFailures + " in " + delayMs + "ms");
             appOpenRetryRunnable = new Runnable() {
@@ -355,7 +359,7 @@ public final class AdPreloadController {
         rewardedAd = ad;
         rewardedLoadedAtMs = System.currentTimeMillis();
         Log.i(TAG, "Rewarded preloaded and ready");
-        FirebaseAnalyticsManager.logAdEvent("rewarded", rewardedUnitId, "loaded");
+        FirebaseAnalyticsManager.logAdEvent("rewarded", rewardedUnitId, "loaded", "preload");
     }
 
     private synchronized void onRewardedFailed(LoadAdError err) {
@@ -365,6 +369,8 @@ public final class AdPreloadController {
         rewardedFailures++;
         long delayMs = policy.computeRetryDelayMs(rewardedFailures);
         Log.w(TAG, "Rewarded failed (" + err.getCode() + "): " + err.getMessage());
+        FirebaseAnalyticsManager.logAdEvent("rewarded", rewardedUnitId, "load_failed",
+                "code=" + err.getCode());
         if (delayMs > 0L && appCtx != null) {
             Log.w(TAG, "Scheduling rewarded retry #" + rewardedFailures + " in " + delayMs + "ms");
             rewardedRetryRunnable = new Runnable() {

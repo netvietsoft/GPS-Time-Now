@@ -606,3 +606,42 @@ CONFIRMED (FACT): Previous internal/test track upload on Play Console already co
 ### Prevention / Guardrail
 
 Always increment `versionCode` in both `AndroidManifest.xml` and `build.gradle.kts` before every Play Console upload, and verify `aapt2 dump badging` + `jar tf` on the final AAB before handoff.
+
+---
+
+## ERR-20261128-009 — GA4 Event Quota Inflation (`memory_metric`/`task_event`), Unaligned Custom Dimensions & `$0` AdMob Revenue
+
+- Status: RESOLVED
+- Severity: S1 HIGH
+- Component/Module: Telemetry & Ad Monetization (`AppPerformanceAndMemoryTracker.java`, `FirebaseAnalyticsManager.java`, `AdsManager.java`, `AdPreloadController.java`, `FullscreenAdPresenter.java`, `NativeAdCardHost.java`)
+- Environment: Firebase Analytics / GA4 Property `561596763` + AdMob SDK `23.6.0` on Android (`v3.0.1–v3.0.6`)
+- Version/Commit: `v3.0.7` (`versionCode=10`)
+- First seen: 2026-11-27
+- Last seen: 2026-11-27
+- Resolved at: 2026-11-27T15:45:00Z
+- Owner/Agent: Agent 3 - FRONTEND
+- Recurrence count: 1
+- Tags: `ga4`, `telemetry`, `admob`, `ad-revenue`, `sampling`, `custom-dimensions`
+
+### Summary
+
+FACT: GA4 reporting showed `memory_metric` (3,509) and `task_event` (2,514) consuming `63.3%` (`6,023 / 9,519`) of total events with `(not set)` detail parameters, triggering GA4 API sampling (`samplesReadCount: 11054`). Simultaneously, `totalAdRevenue = $0` / `publisherAdImpressions = 0` because no `OnPaidEventListener` emitted `ad_impression` with `value`/`currency`, and 4 custom parameters (`ad_action`, `details`, `mode`, `watermark_title`) mismatched the 9 GA4 Admin Custom Dimensions.
+
+### Root cause
+
+CONFIRMED (FACT): Periodic diagnostic timers emitted routine telemetry unconditionally; ad wrappers did not bind AdMob's `OnPaidEventListener`; and parameter keys drifted across event helpers without a single schema contract.
+
+### Resolution / Mitigation
+
+1. Extracted `TelemetryGuardPolicy.java` (110 lines) and refactored `AppPerformanceAndMemoryTracker.java` so `memory_metric` / `task_event` only emit on RAM pressure (`> 80%`) or actual failures.
+2. Created `AdRevenueReporter.java` (177 lines) and attached `OnPaidEventListener` across all 5 AdMob formats, logging standard `ad_impression` (`value`, `currency`) controlled by `com.nextai.camera.ads.MANUAL_FIREBASE_AD_IMPRESSION` in `AndroidManifest.xml`.
+3. Created `AnalyticsSchema.java` (126 lines) to enforce exact key parity with all 9 GA4 Admin Custom Dimensions and created GA4 Audience `Real Users (Exclude IN2025)` (`properties/561596763/audiences/16425600599`).
+
+### Verification
+
+- Test/command: Pure-JVM `AnalyticsSchemaTest` + `TelemetryGuardPolicyTest` (`13/13` suites PASS) + live `FA-SVC` verification on `SM-A507FN` confirming `0` periodic spam events and real USD `precise` `ad_impression` emission.
+- Result: PASS (`0` spam events, exact schema parameter keys, real USD ad revenue reported).
+
+### Prevention / Guardrail
+
+All GA4 event/parameter names MUST go through `AnalyticsSchema.java` with unit test coverage, diagnostic trackers MUST enforce `TelemetryGuardPolicy`, and after enabling AdMob ↔ Firebase auto-link in AdMob Console, flip `com.nextai.camera.ads.MANUAL_FIREBASE_AD_IMPRESSION` to `"false"` to avoid double-counting `ad_impression`.
